@@ -125,6 +125,9 @@ GUI **查看 → 语言** 在当前套件内切换 `default` / `zh_CN` / `ja`（
 | `PgUp` / `PgDn` | Back / Make |
 | `F5` / `F8` | Run / Pause 自动跑 |
 | `Ctrl+Enter` | Execute / Get / Code 当前步 |
+| 流程 → **Batch mode** | 安静 Make：不弹窗，发桌面通知。Code 复制提示；chat 把回复文件放到 `/tmp/incoming` 后再 Make |
+| `Win+Shift+F12` | 全局 Batch Make（系统级） |
+| `Win+Shift+F11` | 全局 Back（系统级；发通知） |
 | `F2` / `Ctrl+L` | 切换图 / 日志 |
 | `F1` | 快捷键说明 |
 | 图：滚轮 | 纵向平移 |

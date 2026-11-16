@@ -22,5 +22,8 @@ constexpr int ID_LANG_EN = wxID_HIGHEST + 21;
 constexpr int ID_LANG_ZH_CN = wxID_HIGHEST + 22;
 constexpr int ID_LANG_JA = wxID_HIGHEST + 23;
 constexpr int ID_STOP = wxID_HIGHEST + 24;
+constexpr int ID_BATCH_MODE = wxID_HIGHEST + 25;
+constexpr int ID_HOTKEY_BACK = wxID_HIGHEST + 26;
+constexpr int ID_HOTKEY_MAKE = wxID_HIGHEST + 27;
 
 #endif /* GUI_COMMAND_IDS_HPP */

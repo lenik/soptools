@@ -147,6 +147,9 @@ current suite (reloads steps; project config is keyed as
 | `PgUp` / `PgDn` | Back / Make |
 | `F5` / `F8` | Run / Pause auto-run |
 | `Ctrl+Enter` | Execute / Get / Code current step |
+| Procedure → **Batch mode** | Quiet Make: no dialogs; desktop notifications. Code copies prompt; chat drops files in `/tmp/incoming` then Make again |
+| `Win+Shift+F12` | Global Batch Make (system-wide) |
+| `Win+Shift+F11` | Global Back (system-wide; notifies) |
 | `F2` / `Ctrl+L` | Toggle graph / loggings |
 | `F1` | Shortcuts dialog |
 | Graph: wheel | Pan vertically |

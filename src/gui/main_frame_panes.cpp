@@ -6,9 +6,11 @@
 
 #include "gui/main_frame.hpp"
 #include "gui/theme.hpp"
+#include "gui/notify.hpp"
 #include "gui/help_dialogs.hpp"
 #include "gui/paste_response_dialog.hpp"
 #include "gui/render_response_dialog.hpp"
+#include "engine/batch_incoming.hpp"
 #include "engine/project.hpp"
 #include "engine/stage_files.hpp"
 #include "util/paths.hpp"
@@ -231,6 +233,19 @@ bool MainFrame::DrainStageOrPromptExtras(const SopStep *step) {
         return true;
     }
 
+    if (QuietBatchActive()) {
+        std::string err;
+        if (!move_stage_extras_to_pending(engine_->options().project_dir, stage, &err)) {
+            NotifyUser(wxString::FromUTF8("sopwin"),
+                       wxString::FromUTF8(err.empty() ? "Failed to move stagedir extras." : err));
+            return false;
+        }
+        append_log(1, "batch: moved stage extras to sop/pending/");
+        NotifyUser(wxString::FromUTF8("sopwin"),
+                   wxString::FromUTF8("Batch mode: stagedir extras moved to sop/pending/."));
+        return list_stage_basenames(stage).empty();
+    }
+
     wxString list;
     for (const auto &n : extras) {
         list += wxString::FromUTF8("• ") + wxString::FromUTF8(n) + wxString::FromUTF8("\n");
@@ -266,19 +281,32 @@ bool MainFrame::DrainStageOrPromptExtras(const SopStep *step) {
     return false;
 }
 
-void MainFrame::OnBack(wxCommandEvent &) {
+void MainFrame::DoBack(bool from_hotkey) {
     if (agent_busy_) {
         return;
     }
     sticky_status_.clear();
+    const std::string prev = engine_->current_step_id();
     engine_->retreat();
+    const std::string now = engine_->current_step_id();
     RefreshAll();
+    if (from_hotkey || QuietBatchActive()) {
+        const wxString msg =
+            wxString::Format(wxString::FromUTF8("Back: %s → %s"),
+                             wxString::FromUTF8(prev.empty() ? "(start)" : prev),
+                             wxString::FromUTF8(now.empty() ? "(start)" : now));
+        NotifyUser(wxString::FromUTF8("sopwin"), msg);
+        SetStatusBarMessage(msg, true);
+    }
 }
 
-void MainFrame::OnMake(wxCommandEvent &) {
+void MainFrame::DoMake(bool from_hotkey) {
     sticky_status_.clear();
     if (agent_busy_) {
         return;
+    }
+    if (from_hotkey) {
+        force_batch_once_ = true;
     }
 
     const SopStep *step = engine_->step_at(engine_->current_index());
@@ -286,58 +314,103 @@ void MainFrame::OnMake(wxCommandEvent &) {
         const std::string sid = engine_->current_step_id();
         if (!engine_->is_complete(sid)) {
             if (!RunAgentFlow(*step)) {
+                force_batch_once_ = false;
                 RefreshAll();
                 return;
             }
             /* Agent runs async; Make advance continues after completion via user Make again,
              * or when already complete below. */
+            force_batch_once_ = false;
             RefreshAll();
             return;
         }
         if (!DrainStageOrPromptExtras(step)) {
+            force_batch_once_ = false;
             RefreshAll();
             return;
         }
         if (engine_->advance()) {
             RefreshAll();
+            if (QuietBatchActive()) {
+                NotifyUser(wxString::FromUTF8("sopwin"),
+                           wxString::Format(wxString::FromUTF8("Advanced to %s"),
+                                           wxString::FromUTF8(engine_->current_step_id())));
+            }
             MaybeOpenChatAgentForCurrent();
         } else {
             RefreshAll();
         }
+        force_batch_once_ = false;
         return;
     }
 
     if (step && step->is_code()) {
         if (!engine_->is_complete(engine_->current_step_id())) {
             if (!RunAgentFlow(*step)) {
+                force_batch_once_ = false;
                 RefreshAll();
                 return;
             }
+            force_batch_once_ = false;
             RefreshAll();
             return;
         }
         if (!DrainStageOrPromptExtras(step)) {
+            force_batch_once_ = false;
             RefreshAll();
             return;
         }
         if (engine_->advance()) {
             RefreshAll();
+            if (QuietBatchActive()) {
+                NotifyUser(wxString::FromUTF8("sopwin"),
+                           wxString::Format(wxString::FromUTF8("Advanced to %s"),
+                                           wxString::FromUTF8(engine_->current_step_id())));
+            }
             MaybeOpenChatAgentForCurrent();
         } else {
             RefreshAll();
         }
+        force_batch_once_ = false;
         return;
     }
 
     if (!DrainStageOrPromptExtras(step)) {
+        force_batch_once_ = false;
         RefreshAll();
         return;
     }
     if (engine_->try_advance_with_run()) {
         RefreshAll();
+        if (QuietBatchActive()) {
+            NotifyUser(wxString::FromUTF8("sopwin"),
+                       wxString::Format(wxString::FromUTF8("Advanced to %s"),
+                                       wxString::FromUTF8(engine_->current_step_id())));
+        }
         MaybeOpenChatAgentForCurrent();
     }
+    force_batch_once_ = false;
 }
+
+void MainFrame::OnBack(wxCommandEvent &) { DoBack(false); }
+
+void MainFrame::OnMake(wxCommandEvent &) { DoMake(false); }
+
+void MainFrame::OnBatchMode(wxCommandEvent &evt) {
+    batch_mode_ = evt.IsChecked();
+    ensure_sop_incoming_dir(nullptr);
+    const wxString msg =
+        batch_mode_ ? wxString::FromUTF8(
+                          "Batch mode on — no dialogs; Code copies prompt; chat uses /tmp/incoming.")
+                    : wxString::FromUTF8("Batch mode off — dialogs restored.");
+    NotifyUser(wxString::FromUTF8("sopwin"), msg);
+    SetStatusBarMessage(msg, true);
+    append_log(1, batch_mode_ ? "batch mode enabled" : "batch mode disabled");
+}
+
+void MainFrame::OnHotkeyBack(wxCommandEvent &) { DoBack(true); }
+
+void MainFrame::OnHotkeyMake(wxCommandEvent &) { DoMake(true); }
 
 void MainFrame::OnExecute(wxCommandEvent &) {
     if (agent_busy_) {

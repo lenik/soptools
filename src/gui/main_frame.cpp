@@ -6,10 +6,12 @@
 
 #include "gui/main_frame.hpp"
 #include "gui/theme.hpp"
+#include "gui/notify.hpp"
 #include "gui/help_dialogs.hpp"
 #include "gui/paste_response_dialog.hpp"
 #include "gui/render_response_dialog.hpp"
 #include "gui/suite_status_bar.hpp"
+#include "engine/batch_incoming.hpp"
 #include "engine/project.hpp"
 #include "util/suite_meta.hpp"
 
@@ -97,9 +99,12 @@ MainFrame::MainFrame(SopEngine *engine)
     RelayoutMainPanes();
     Bind(wxEVT_SIZE, &MainFrame::OnFrameSize, this);
     StartStageWatcher();
+    StartGlobalHotkeys();
+    ensure_sop_incoming_dir(nullptr);
 }
 
 MainFrame::~MainFrame() {
+    global_hotkeys_.stop();
     if (stage_watcher_) {
         stage_watcher_->stop();
         stage_watcher_.reset();
@@ -135,6 +140,9 @@ void MainFrame::CreateMenu() {
     AppendIconMenuItem(procedure_menu, ID_STOP, wxString::FromUTF8("&Stop"), wxART_DELETE);
     procedure_menu->AppendSeparator();
     AppendIconMenuItem(procedure_menu, ID_BACK, wxString::FromUTF8("&Back\tPgUp"), wxART_GO_BACK);
+    procedure_menu->AppendSeparator();
+    procedure_menu->AppendCheckItem(ID_BATCH_MODE, wxString::FromUTF8("&Batch mode"));
+    procedure_menu->Check(ID_BATCH_MODE, false);
 
     view_menu_ = new wxMenu();
     AppendIconCheckItem(view_menu_, ID_SHOW_GRAPH, wxString::FromUTF8("Toggle &Graph\tF2"), wxART_REPORT_VIEW);
@@ -166,6 +174,9 @@ void MainFrame::CreateMenu() {
     Bind(wxEVT_MENU, &MainFrame::OnLoadSop, this, ID_LOAD_SOP);
     Bind(wxEVT_MENU, &MainFrame::OnBack, this, ID_BACK);
     Bind(wxEVT_MENU, &MainFrame::OnMake, this, ID_MAKE);
+    Bind(wxEVT_MENU, &MainFrame::OnBatchMode, this, ID_BATCH_MODE);
+    Bind(wxEVT_MENU, &MainFrame::OnHotkeyBack, this, ID_HOTKEY_BACK);
+    Bind(wxEVT_MENU, &MainFrame::OnHotkeyMake, this, ID_HOTKEY_MAKE);
     Bind(wxEVT_MENU, &MainFrame::OnQuit, this, wxID_EXIT);
     Bind(wxEVT_MENU, &MainFrame::OnToggleGraph, this, ID_SHOW_GRAPH);
     Bind(wxEVT_MENU, &MainFrame::OnToggleLog, this, ID_SHOW_LOG);
@@ -237,6 +248,23 @@ void MainFrame::SetupAccelerators() {
     entries[10].Set(wxACCEL_CTRL, static_cast<int>('L'), ID_SHOW_LOG);
     wxAcceleratorTable accel(11, entries);
     SetAcceleratorTable(accel);
+}
+
+void MainFrame::StartGlobalHotkeys() {
+    const bool ok = global_hotkeys_.start(
+        [this]() {
+            wxCommandEvent ev(wxEVT_MENU, ID_HOTKEY_BACK);
+            AddPendingEvent(ev);
+        },
+        [this]() {
+            wxCommandEvent ev(wxEVT_MENU, ID_HOTKEY_MAKE);
+            AddPendingEvent(ev);
+        });
+    if (ok) {
+        append_log(1, "global hotkeys: Super+Shift+F11 Back, Super+Shift+F12 Batch Make");
+    } else {
+        append_log(0, "global hotkeys unavailable (X11 grab failed)");
+    }
 }
 
 wxPanel *MainFrame::MakeCard(wxWindow *parent) {

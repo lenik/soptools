@@ -1,0 +1,6 @@
+option(
+    'bas_static',
+    type: 'boolean',
+    value: true,
+    description: 'Link bas deps statically (bas-c, bas-cpp, bas-ui, … via *-static pkg-config)',
+)

@@ -77,7 +77,13 @@ configure_file(
     output: 'config.h',
     configuration: config_h,
 )
-bas_cpp_dep = dependency('bas-cpp', required: true)
+# bas_static (default true): prefer bas-*-static pkg-config modules so bas-c /
+# bas-cpp / bas-ui (and similar) are linked from .a archives rather than .so.
+if get_option('bas_static')
+    bas_cpp_dep = dependency('bas-cpp-static', required: true)
+else
+    bas_cpp_dep = dependency('bas-cpp', required: true)
+endif
 bas_args = ['-DLOGGER_NAME=' + meson.project_name(), '-DTEXT_DOMAIN=' + meson.project_name()]
 cpp_args_bas = bas_args
 
@@ -92,6 +98,7 @@ wxwidgets = declare_dependency(
     compile_args: wx_cflags,
     link_args: wx_libs,
 )
+x11_dep = dependency('x11', required: true)
 
 app_sources = [
     'src/sopwin.cpp',
@@ -109,10 +116,13 @@ app_sources = [
     'src/engine/stage_files.cpp',
     'src/engine/stage_watcher.cpp',
     'src/engine/agents.cpp',
+    'src/engine/batch_incoming.cpp',
     'src/ui/console.cpp',
     'src/gui/app.cpp',
     'src/gui/display_util.cpp',
     'src/gui/theme.cpp',
+    'src/gui/notify.cpp',
+    'src/gui/global_hotkeys.cpp',
     'src/gui/suite_status_bar.cpp',
     'src/gui/main_frame.cpp',
     'src/gui/main_frame_actions.cpp',
@@ -133,7 +143,7 @@ executable(
     'sopwin',
     app_sources,
     include_directories: inc,
-    dependencies: [bas_cpp_dep, wxwidgets],
+    dependencies: [bas_cpp_dep, wxwidgets, x11_dep],
     cpp_args: cpp_args_bas,
     install: true,
     install_dir: bindir,

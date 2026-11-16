@@ -52,6 +52,11 @@ soptools (1.3.1) unstable; urgency=medium
     `portBase` via `naan -pwm`; suite 1.6.0 + retrofit.
   * sopwin graph: top-right node badge — V when step has <select>/<optional>
     inputs (variant), hollow triangle for plain fixed nodes.
+  * meson: add `bas_static` option (default true) to link bas-*-static
+    (bas-c / bas-cpp / bas-ui, …) instead of shared bas packages.
+  * sopwin Batch mode (Procedure menu): quiet Make — no dialogs; desktop
+    notifications; Code copies prompt; chat consumes `/tmp/incoming`;
+    global Super+Shift+F12 Make / Super+Shift+F11 Back.
 
  -- Lenik (谢继雷) <lenik@bodz.net>  Wed, 16 Sep 2026 19:56:53 +0800
 

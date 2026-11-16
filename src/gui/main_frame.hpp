@@ -3,6 +3,7 @@
 
 #include "engine/engine.hpp"
 #include "engine/stage_watcher.hpp"
+#include "gui/global_hotkeys.hpp"
 #include "gui/graph_canvas.hpp"
 #include "gui/log_view.hpp"
 #include "gui/suite_status_bar.hpp"
@@ -65,10 +66,15 @@ private:
     std::unique_ptr<SopStageWatcher> stage_watcher_;
     bool agent_busy_ = false;
     std::string agent_step_id_;
+    bool batch_mode_ = false;
+    /* One-shot quiet Make from global hotkey (even if menu Batch mode is off). */
+    bool force_batch_once_ = false;
+    SopGlobalHotkeys global_hotkeys_;
 
     void CreateMenu();
     void CreateAppToolBar();
     void SetupAccelerators();
+    void StartGlobalHotkeys();
     wxPanel *MakeCard(wxWindow *parent);
     void CreateUi();
     wxRect ContentAreaRect() const;
@@ -79,14 +85,19 @@ private:
     void RefreshSuiteBadge();
     SuiteStatusBar *SuiteBar();
     void SetAgentBusy(bool busy);
+    bool QuietBatchActive() const;
+    void NotifyUser(const wxString &title, const wxString &message);
     bool ResolveStepInteractions(const SopStep &step, std::string *resolved_body);
     bool RunAgentFlow(const SopStep &step);
+    bool RunAgentFlowBatch(const SopStep &step, const std::string &prompt);
     bool CopyStepPrompt(const SopStep &step, wxString *err = nullptr);
     /* If current step is an incomplete chat .get, run agent. */
     bool MaybeOpenChatAgentForCurrent();
     void RunStepAction(const std::string &step_id, bool force);
     void DoExecute(bool force);
     void DoCopy();
+    void DoBack(bool from_hotkey);
+    void DoMake(bool from_hotkey);
     void RefreshProgressBar();
     void PreviewStep(const std::string &step_id);
     void RefreshStepView();
@@ -111,6 +122,9 @@ private:
     bool DrainStageOrPromptExtras(const SopStep *step);
     void OnBack(wxCommandEvent &);
     void OnMake(wxCommandEvent &);
+    void OnBatchMode(wxCommandEvent &);
+    void OnHotkeyBack(wxCommandEvent &);
+    void OnHotkeyMake(wxCommandEvent &);
     void OnExecute(wxCommandEvent &);
     void OnCopy(wxCommandEvent &);
     void OnStartResume(wxCommandEvent &);

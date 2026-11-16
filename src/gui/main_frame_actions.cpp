@@ -6,6 +6,7 @@
 
 #include "gui/main_frame.hpp"
 #include "gui/theme.hpp"
+#include "gui/notify.hpp"
 #include "gui/display_util.hpp"
 #include "gui/help_dialogs.hpp"
 #include "gui/paste_response_dialog.hpp"
@@ -14,6 +15,7 @@
 #include "engine/project.hpp"
 #include "engine/stage_files.hpp"
 #include "engine/agents.hpp"
+#include "engine/batch_incoming.hpp"
 #include "engine/gpt_response.hpp"
 #include "model/step_interact.hpp"
 
@@ -176,6 +178,12 @@ void MainFrame::SetAgentBusy(bool busy) {
     RefreshNav();
 }
 
+bool MainFrame::QuietBatchActive() const { return batch_mode_ || force_batch_once_; }
+
+void MainFrame::NotifyUser(const wxString &title, const wxString &message) {
+    show_desktop_notification(title, message);
+}
+
 bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolved_body) {
     const std::string prior = find_nearest_chat_response(
         engine_->definition(), engine_->active_steps(), engine_->current_index(),
@@ -205,6 +213,20 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
 
     std::vector<int> select_answers(selects.size(), 0);
     std::vector<bool> optional_include(optionals.size(), false);
+
+    if (QuietBatchActive()) {
+        /* Quiet defaults: first select option; skip optionals. */
+        for (size_t i = 0; i < selects.size(); i++) {
+            select_answers[i] = 0;
+        }
+        for (size_t i = 0; i < optionals.size(); i++) {
+            optional_include[i] = false;
+        }
+        *resolved_body = apply_step_interactions(step.body, selects, select_answers, optionals,
+                                                 optional_include, prior);
+        append_log(1, "batch: step interactions used defaults (first select / skip optional)");
+        return true;
+    }
 
     for (const Ask &ask : asks) {
         if (ask.is_select) {
@@ -247,6 +269,92 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
     return true;
 }
 
+bool MainFrame::RunAgentFlowBatch(const SopStep &step, const std::string &prompt) {
+    const std::string step_id = sop_step_id(step);
+    const bool is_chat = step.is_chat_get() || step.role == SopRole::Chat;
+    const bool is_code = step.is_code();
+
+    if (is_code) {
+        if (!copy_text_to_clipboard(wxString::FromUTF8(prompt))) {
+            SetStatusBarMessage(wxString::FromUTF8("Failed to copy prompt to clipboard."), true);
+            NotifyUser(wxString::FromUTF8("sopwin"),
+                       wxString::FromUTF8("Batch Code: failed to copy prompt."));
+            return false;
+        }
+        size_t lines = 0;
+        size_t chars = 0;
+        count_text_stats(wxString::FromUTF8(prompt), lines, chars);
+        engine_->mark_complete(step_id, true);
+        const wxString msg = wxString::Format(
+            wxString::FromUTF8(
+                "Code prompt copied (%zu lines, %zu chars). Forward to Code, then Make again."),
+            lines, chars);
+        SetStatusBarMessage(msg, true);
+        NotifyUser(wxString::FromUTF8("sopwin — Code"), msg);
+        append_log(1, "batch code: prompt copied, step marked complete");
+        return true;
+    }
+
+    if (is_chat) {
+        ensure_sop_incoming_dir(nullptr);
+        auto consumed = try_consume_sop_incoming(engine_->options().project_dir, step);
+        if (consumed.ready) {
+            if (!consumed.ok && consumed.response_text.empty() && consumed.append_count == 0) {
+                SetStatusBarMessage(wxString::FromUTF8(consumed.message), true);
+                NotifyUser(wxString::FromUTF8("sopwin — Chat"), wxString::FromUTF8(consumed.message));
+                return false;
+            }
+            std::vector<SopGptAttachment> empty;
+            auto saved = save_gpt_response(engine_->options().project_dir, step, consumed.response_text,
+                                           empty);
+            if (!saved.ok && consumed.response_text.empty() && consumed.append_count > 0) {
+                /* Append-To only — mark complete without Save-As body. */
+                engine_->mark_complete(step_id, true);
+                const wxString msg = wxString::FromUTF8(consumed.message);
+                SetStatusBarMessage(msg, true);
+                NotifyUser(wxString::FromUTF8("sopwin — Chat"), msg);
+                append_log(1, consumed.message);
+                return true;
+            }
+            if (!saved.ok) {
+                SetStatusBarMessage(wxString::FromUTF8(saved.message), true);
+                NotifyUser(wxString::FromUTF8("sopwin — Chat"), wxString::FromUTF8(saved.message));
+                append_log(0, saved.message);
+                return false;
+            }
+            auto applied = engine_->apply_gpt_save_result(step_id, saved);
+            append_log(applied.ok ? 1 : 0, applied.message);
+            const wxString msg = wxString::FromUTF8(applied.message);
+            SetStatusBarMessage(msg, true);
+            NotifyUser(wxString::FromUTF8("sopwin — Chat"), msg);
+            /* No select/render dialog in batch mode. */
+            return applied.ok;
+        }
+
+        if (!copy_text_to_clipboard(wxString::FromUTF8(prompt))) {
+            SetStatusBarMessage(wxString::FromUTF8("Failed to copy prompt to clipboard."), true);
+            NotifyUser(wxString::FromUTF8("sopwin — Chat"),
+                       wxString::FromUTF8("Batch Chat: failed to copy prompt."));
+            return false;
+        }
+        size_t lines = 0;
+        size_t chars = 0;
+        count_text_stats(wxString::FromUTF8(prompt), lines, chars);
+        const wxString msg = wxString::Format(
+            wxString::FromUTF8(
+                "Chat prompt copied (%zu lines, %zu chars). Drop response / Append-To files "
+                "into /tmp/incoming, then Make again."),
+            lines, chars);
+        SetStatusBarMessage(msg, true);
+        NotifyUser(wxString::FromUTF8("sopwin — Chat"), msg);
+        append_log(1, "batch chat: prompt copied; waiting for /tmp/incoming");
+        return true; /* stay incomplete until incoming files appear */
+    }
+
+    SetStatusBarMessage(wxString::FromUTF8("Batch mode has no quiet path for this role."), true);
+    return false;
+}
+
 bool MainFrame::RunAgentFlow(const SopStep &step) {
     if (agent_busy_) {
         SetStatusBarMessage(wxString::FromUTF8("An agent is already running."), true);
@@ -256,6 +364,10 @@ bool MainFrame::RunAgentFlow(const SopStep &step) {
     if (!ResolveStepInteractions(step, &prompt)) {
         SetStatusBarMessage(wxString::FromUTF8("Step interaction cancelled."), true);
         return false;
+    }
+
+    if (QuietBatchActive() && (step.is_chat_get() || step.is_code() || step.role == SopRole::Chat)) {
+        return RunAgentFlowBatch(step, prompt);
     }
 
     const SopAgents agents = load_agents(engine_->options().project_dir);
