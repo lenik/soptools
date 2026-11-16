@@ -5,6 +5,14 @@ Shipped projects pin the template they ran in `sop/template-version` (written
 by step `010`). Use this file + [`RETROFIT-zh_CN.md`](./RETROFIT-zh_CN.md) to
 self-iterate when the pack moves ahead.
 
+## 1.7.0 — 2026-11-13
+
+- Tech stack flexibility: Fastify / Vite+React / Prisma / pnpm remain
+  **defaults**, but step `020` owns technology choices in `sop/PRD.md`; steps
+  `010` / `050`–`060` follow the PRD instead of re-imposing the defaults when
+  the PRD (or clear repo evidence) picks compatible alternatives. README
+  default + zh_CN synced.
+
 ## 1.6.0 — 2026-11-09
 
 - Document module `name`: strip non-alphanumerics from the project codename

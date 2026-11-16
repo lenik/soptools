@@ -87,13 +87,13 @@ WorldMan 模块类似轻量微服务：
 - 集成模式：同一逻辑实体变成**不透明引用**（cuid2 id），通过对等应用 API 解析——不是跨模块库表外键。专用联系人应用可以把联系人建得更完整；消费方仍只保存自己需要的引用。
 - 主数据主键使用 **`cuid(2)`**，以便独立与集成部署下 id 保持稳定。
 
-标准包布局：
+标准包布局（目录职责保持稳定；**运行时技术栈以 PRD 为准**）：
 
 ```text
-prisma/            # schema、migrations、seed（cuid2 ids）
-backend/           # Fastify + TypeScript，/api/v1
-web/               # Vite + React
-web-e2e/           # Playwright
+prisma/            # schema、migrations、seed（cuid2 ids）— 或 PRD 选定的 ORM/数据层
+backend/           # API 服务 — 默认 Fastify + TypeScript，/api/v1
+web/               # SPA — 默认 Vite + React
+web-e2e/           # 浏览器 e2e — 默认 Playwright
 mobile/            # 可选 Expo / mobile-web
 mobile-e2e/        # 可选
 sop/               # 构建/重构期的工作 PRD、TODO、TUC/NTC/ECS
@@ -103,6 +103,8 @@ i-local/           # 内置单节点 docker 本地实例 + 韵味快捷方式
 i-medium/          # 内置中小规模 docker compose 集群 + 韵味快捷方式
 worldman.json      # name、portBase、masterData、references、…
 ```
+
+**技术选型：** 以上默认为常见起点。步骤 `020` 在 `sop/PRD.md` 中记录 backend / web / ORM / 包管理器选择。后续步骤（`010`、`050`–`080`、e2e）**服从 PRD** — 当 PRD 明确选用仍符合布局与端口/身份契约的等价方案时，不要强行改回 Fastify、Vite、React、Prisma 或 pnpm。
 
 ### 项目 `sop/` 工作区
 
@@ -136,7 +138,7 @@ Figma 导出是**视觉与导航基线**，不是可随便扔掉的脚手架。
 
 ### `web/src` 目录职责
 
-`web/src/` 目标布局（Vite + React — **不是** Next.js 文件路由）：
+默认 Vite + React SPA 下 `web/src/` 目标布局（**不是** Next.js 文件路由）。若 PRD 选用其他 web 栈，在该栈惯用路径下保留相同**职责**（路由边界 / 功能模块 / 共享 UI）：
 
 | 目录 | 职责 |
 |------|------|

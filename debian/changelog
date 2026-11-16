@@ -57,6 +57,8 @@ soptools (1.3.1) unstable; urgency=medium
   * sopwin Batch mode (Procedure menu): quiet Make — no dialogs; desktop
     notifications; Code copies prompt; chat consumes `/tmp/incoming`;
     global Super+Shift+F12 Make / Super+Shift+F11 Back.
+  * WorldMan 1.7.0: tech stack (backend/web/ORM/pm) follows PRD defaults
+    rather than hard-requiring Fastify/Vite/React/pnpm.
 
  -- Lenik (谢继雷) <lenik@bodz.net>  Wed, 16 Sep 2026 19:56:53 +0800
 

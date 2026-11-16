@@ -87,13 +87,13 @@ WorldMan modules behave like lightweight microservices:
 - Integrated mode: the same logical entity becomes an **opaque reference** (cuid2 id) resolved through the peer app’s API — not a database foreign key into another module’s schema. A dedicated contact app may model contacts far more completely; consumers still only store the reference they need.
 - Master-data primary keys use **`cuid(2)`** so ids remain stable across standalone and integrated deployments.
 
-Standard package layout:
+Standard package layout (directory roles stay stable; **runtime stack follows the PRD**):
 
 ```text
-prisma/            # schema, migrations, seed (cuid2 ids)
-backend/           # Fastify + TypeScript, /api/v1
-web/               # Vite + React
-web-e2e/           # Playwright
+prisma/            # schema, migrations, seed (cuid2 ids) — or PRD-chosen ORM/data layer
+backend/           # API service — default Fastify + TypeScript, /api/v1
+web/               # SPA — default Vite + React
+web-e2e/           # browser e2e — default Playwright
 mobile/            # optional Expo / mobile-web
 mobile-e2e/        # optional
 sop/               # working PRD, TODO, TUC/NTC/ECS during build/refactor
@@ -103,6 +103,12 @@ i-local/           # built-in single-node docker local instance + flavor shortcu
 i-medium/          # built-in small/medium docker compose cluster + flavor shortcuts
 worldman.json      # name, portBase, masterData, references, …
 ```
+
+**Tech selection:** defaults above are the usual WorldMan starting point. Step `020`
+records backend / web / ORM / package-manager choices in `sop/PRD.md`. Later steps
+(`010`, `050`–`080`, e2e) **follow the PRD** — do not force Fastify, Vite, React,
+Prisma, or pnpm when the PRD deliberately picks equivalents that still fit the
+layout and port/identity contracts.
 
 ### Project `sop/` workspace
 
@@ -136,7 +142,9 @@ Hard rules for all steps after `000`:
 
 ### `web/src` directory roles
 
-Target layout under `web/src/` (Vite + React — **not** Next.js file routing):
+Target layout under `web/src/` for the **default** Vite + React SPA (**not** Next.js
+file routing). If the PRD chooses another web stack, keep the same *roles*
+(route boundary / feature modules / shared UI) under idiomatic paths for that stack:
 
 | Directory | Role |
 |-----------|------|

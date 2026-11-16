@@ -8,7 +8,8 @@ Discard: vim: set ft=markdown :
 
 Write a complete Codex prompt to create the backend for this WorldMan module.
 
-Backend stack:
+Backend stack — **follow `sop/PRD.md` technology choices**. When the PRD is
+silent, use these defaults:
 
 - `pnpm`
 - Node.js
@@ -16,7 +17,12 @@ Backend stack:
 - Fastify
 - Prisma
 
-API prefix: `/api/v1/`
+If the PRD names a different package manager, runtime, framework, or ORM that
+still fits the `backend/` + data-layer layout and WorldMan port/identity
+contracts, write the Codex prompt for **that** stack instead of re-imposing the
+defaults.
+
+API prefix: `/api/v1/` (or the PRD-documented equivalent)
 
 Port / deploy expectations (include in the prompt):
 

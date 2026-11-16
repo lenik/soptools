@@ -8,7 +8,7 @@ Discard: vim: set ft=markdown :
 
 为本 WorldMan 模块撰写完整的 Codex 提示词，用于创建后端。
 
-后端技术栈：
+后端技术栈 — **服从 `sop/PRD.md` 的技术选型**。PRD 未写明时用以下默认：
 
 - `pnpm`
 - Node.js
@@ -16,7 +16,9 @@ Discard: vim: set ft=markdown :
 - Fastify
 - Prisma
 
-API 前缀：`/api/v1/`
+若 PRD 指定了仍符合 `backend/` + 数据层布局以及 WorldMan 端口/身份契约的其他包管理器、运行时、框架或 ORM，则按**该栈**撰写 Codex 提示，不要重新强加默认。
+
+API 前缀：`/api/v1/`（或 PRD 文档约定的等价前缀）
 
 端口 / 部署期望（写入提示词）：
 
