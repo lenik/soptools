@@ -1,0 +1,12 @@
+demo (0.1.0) unstable; urgency=medium
+
+  * Initial Contact demo module aligned to the WorldMan 1.0.0 contract
+    (prisma multiSchema, Fastify /api/v1, Vite React list/detail, web-e2e).
+  * Admin console: tabular Tailwind panels, plain-language actions,
+    soft backend reload (tsx watch), DB wipe/backup/restore, on-demand
+    Prisma Studio proxied at /studio/ (no public :5555).
+  * About changelog defaults to zh_CN with English toggle; Debian
+    changelog en + synced zh_CN via backend/changelog symlinks.
+  * SOP workspace under sop/ (PRD, TODO, TUC, NTC, ECS, status).
+
+ -- Demo <demo@bodz.net>  Sat, 12 Sep 2026 20:55:00 +0800

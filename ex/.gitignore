@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+*.log
+i-local/data/
+i-local/db/
+i-local/log/
+i-local/certs/
+i-local/.run/
+
+/docker/.build-ctx/
+/docker/.build-ctx.prev/
+/docker/vendor/

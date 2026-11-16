@@ -1,0 +1,9 @@
+# Bridge: container listens on internal ports; host publishes mapped ports.
+services:
+  demo:
+    ports:
+      - "${HOST_BACKEND_HTTP_PORT:-6369}:${BACKEND_HTTP_PORT:-8080}"
+      - "${HOST_BACKEND_HTTPS_PORT:-6370}:${BACKEND_HTTPS_PORT:-8443}"
+      - "${HOST_WEB_HTTP_PORT:-8369}:${WEB_HTTP_PORT:-80}"
+      - "${HOST_WEB_HTTPS_PORT:-8370}:${WEB_HTTPS_PORT:-443}"
+      - "${HOST_MOBILE_WEB_PORT:-18369}:${MOBILE_WEB_PORT:-8081}"

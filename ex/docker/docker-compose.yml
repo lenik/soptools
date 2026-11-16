@@ -1,0 +1,48 @@
+# demo — compose template for instances
+#
+# Prefer running from an instance dir (e.g. i-local/) which owns its own
+# compose + nginx + scripts. This file is kept for `make -C docker compose`
+# against INSTANCE=… and must not bind-mount files from docker/.
+
+name: demo
+
+services:
+  demo:
+    image: demo:1.0
+    pull_policy: never
+    container_name: demo
+    hostname: demo
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-demo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo}
+      POSTGRES_DB: ${POSTGRES_DB:-demo}
+      PGPORT: ${PGPORT:-5369}
+      BACKEND_HTTP_PORT: ${BACKEND_HTTP_PORT:-8080}
+      BACKEND_HTTPS_PORT: ${BACKEND_HTTPS_PORT:-8443}
+      PORT: ${BACKEND_HTTP_PORT:-8080}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo}@127.0.0.1:${PGPORT:-5369}/${POSTGRES_DB:-demo}
+      DEMO_DATA_DIR: /home/data/project/demo
+      DEMO_UPLOAD_DIR: /home/data/project/demo/upload
+      DEMO_CACHE_DIR: /home/data/project/demo/cache
+      DEMO_LOG_DIR: /home/data/project/demo/log/backend
+      DEMO_SKIP_SEED: ${DEMO_SKIP_SEED:-}
+      BACKUP_ROOT: /var/lib/demo
+      NODE_ENV: production
+      LANG: zh_CN.UTF-8
+      LC_ALL: zh_CN.UTF-8
+      TZ: Asia/Shanghai
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-demo-prod-access-secret-change-me}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-demo-prod-refresh-secret-change-me}
+    volumes:
+      - ${DEMO_INSTANCE}/certs:/etc/nginx/certs:ro
+      - ${DEMO_INSTANCE}/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${DEMO_INSTANCE}/.run/web.conf:/etc/nginx/conf.d/web.conf:ro
+      - ${DEMO_INSTANCE}/.run/mobile-web.conf:/etc/nginx/conf.d/mobile-web.conf:ro
+      - ${DEMO_INSTANCE}/.run/backend-ssl.conf:/etc/nginx/conf.d/backend-ssl.conf:ro
+      - ${DEMO_INSTANCE}/data:/home/data/project/demo
+      - ${DEMO_INSTANCE}/db:/var/lib/pgsql/data
+      - ${DEMO_INSTANCE}/backup:/var/lib/demo
+      - ${DEMO_INSTANCE}/log/nginx:/var/log/nginx
+      - ${DEMO_INSTANCE}/log/postgresql:/var/log/postgresql
+      - ${DEMO_INSTANCE}/www/mobile:/var/www/mobile:ro
