@@ -10,5 +10,6 @@ Shared attachment (not language-specific):
 
 - `themes/` — `catalog/*.md` (en + 中文), `index.html` demo (ui/web/token/erp),
   and `minor|vibe|country/{ui,token,web,erp}-palettes.mjs` with contrast-checked
-  fg/bg pairs. Country packs cover zfr L2+L3 (Tier I–III). Step `000` copies
+  fg/bg pairs. Country packs cover zfr L2+L3 (Tier I–III). Step `005` copies
   into `sop/themes/`; step `011` may use **all** class sets by semantics.
+  Web: Figma Make (`005`→`010a`) or native (`001`→create→`005`→`010z`).

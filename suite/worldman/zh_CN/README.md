@@ -1,6 +1,6 @@
 # WorldMan 项目流程 SOP
 
-本归档是构建 **WorldMan** 模块的默认 SOP（含 `backend/`、`web/`、可选 `mobile/` 与 e2e 测试）。模块通常从 **Figma 原型导出** 起步；步骤 `000` 必须先把导出结果整理进标准布局。各步骤是可独立复用的提示词/命令文件。
+本归档是构建 **WorldMan** 模块的默认 SOP（含 `backend/`、`web/`、可选 `mobile/` 与 e2e 测试）。web 可来自 **Figma Make** 或 **原生**（代理创建）；共用布局步骤为 `005`，`010` 有对应变体。各步骤是可独立复用的提示词/命令文件。
 
 本包为简体中文版；英文源见 `suite/worldman/default/`。
 
@@ -13,8 +13,10 @@
 示例：
 
 ```text
-000a._shell.refactor_figma.sh
+001a.__code.web_authoring_standards.md
+005a._shell.refactor_figma.sh
 010a.__code.refactor_web.md
+010z.__code.organize_native_web.md
 020a.__chat.create_prd.get
 020z.__code.create_prd.md
 050z.__code.prepare_backend_implementation.md
@@ -26,6 +28,15 @@
 
 - `a` — 默认 / 优先分支
 - `z` — 可选 / 备选分支
+
+### Web 来源（Figma Make vs 原生）
+
+| 路径 | 前期步骤 | `010` |
+|------|----------|-------|
+| **Figma Make** | 跳过 `001` → 共用 `005`（导出 → 布局） | `010a` 重构（+ 可选 `011a` 主题） |
+| **原生** | `001` 在**项目根**创建前端（规则写在提示正文里）→ 共用 `005`（收进 `web/` + 父项目） | `010z` 整理（+ 可选 `011z` 主题） |
+
+步骤 `005` **共用**。步骤 `001` **仅原生**（Figma 路径排除）。可选主题化 `011a`/`011z` 并入匹配的 `010` 变体。
 
 角色（role；前导下划线只为 `ls` 对齐，解析时忽略）：
 
@@ -41,7 +52,9 @@ Shell 步骤用 `.sh`（以代码为主，说明写在注释里）。脚本通�
 
 开头。
 
-`sopwin` 以项目目录为 `cwd` 运行，并导出 `PATH`（含 `<pkgdatadir>/extension/bash`）、`SOP_PROJECT_DIR`、`SOP_DIR`、`SOP_STEP_ID`、`SOP_LOGLEVEL`、`LOGLEVEL`、`SOP_PROGRESS_FIFO`。脚本用 `set_progress 10%`（或 `30.78%`）报告**自身**进度，不是整场 SOP 会话进度；sopwin 从 FIFO 读数并更新该脚本的进度条。Code 提示词步骤仍是 Markdown（`.md`）。
+`sopwin` 以项目目录为 `cwd` 运行，并导出 `PATH`（含 `<pkgdatadir>/extension/bash`）、`SOP_PROJECT_DIR`、`SOP_DIR`、`SOP_STEP_ID`、`SOP_LOGLEVEL`、`LOGLEVEL`、`SOP_PROGRESS_FIFO`。脚本用 `set_progress 10%`（或 `30.78%`）报告**自身**进度，不是整场 SOP 会话进度；sopwin 从 FIFO 读数并更新该脚本的进度条。Code 提示词步骤仍是 Markdown（`.md`）。发给编程代理的正文用**普通任务语言**
+（在仓库里要建/改什么）——不要假定模型懂 SOP 步骤号、sopwin 或包路径选择；
+那些留在本 README。
 
 Markdown / `.get` 步骤可选用 YAML frontmatter：
 
@@ -92,7 +105,7 @@ WorldMan 模块类似轻量微服务：
 ```text
 prisma/            # schema、migrations、seed（cuid2 ids）— 或 PRD 选定的 ORM/数据层
 backend/           # API 服务 — 默认 Fastify + TypeScript，/api/v1
-web/               # SPA — 默认 Vite + React
+web/               # 前端 — 默认 Vite + React（不强制 SPA）
 web-e2e/           # 浏览器 e2e — 默认 Playwright
 mobile/            # 可选 Expo / mobile-web
 mobile-e2e/        # 可选
@@ -117,24 +130,25 @@ worldman.json      # name、portBase、masterData、references、…
 - `TUC.md` — 测试用例参考集
 - `NTC.md` — 反用例 / 负面测试
 - `ECS.md` — 边界场景
-- `design-inventory.md` — Figma/UI 基线（路由、页签、chrome、mock 来源）；在 `010` **结构重构之前**写出；后续步骤不得静默丢掉条目
+- `design-inventory.md` — UI 基线（路由、页签、chrome、mock 来源）；在 `010` **结构工作之前**写出；后续步骤不得静默丢掉条目
 - `seed-coverage.md` — mock/demo → `prisma/seed.ts` 对等矩阵 + 差异记录；`040` 写出，`080` 门控
-- `theme-default.md` — 从 Figma 抽出的主题 `default` token 映射与未改动的字体；纳入 `011` 时写出
-- `figma-archive/` — 由 `000` 保留的轻量导出脚手架（`.figma`、`src/imports`、代理文档）。**权威 Figma 原件**放在本产品树之外，便于并行对照；`000` 会删除 `.git`，防止代理用 git 回退到原始导出。
+- `theme-default.md` — 主题 `default` token 映射与未改动的字体；纳入 `011` 时写出（Figma 路径）
+- `figma-archive/` — Figma 路径：由 `005` 保留的轻量导出脚手架（`.figma`、`src/imports`、代理文档）。**权威 Figma 原件**放在本产品树之外；Figma 跑法下 `005` 会删除 `.git`，防止代理回退到原始导出。
 
 用户给出复杂提示时，尽快把候选测试提取或整理进 `TUC.md`、`NTC.md`、`ECS.md`。后续 Playwright e2e 与工具类/支撑类抽取，应以这些 `sop/` 文档为输入。
 
 ### 设计保真
 
-Figma 导出是**视觉与导航基线**，不是可随便扔掉的脚手架。
+- **Figma Make（`010a`）** — 导出是视觉与导航基线，不是可随便扔掉的脚手架。
+- **原生（`010z`）** — 清单（+ `001` 编写规范）是基线；无 Figma 归档。
 
-`000` 之后各步骤的硬性规则：
+`005` 之后（原生路径还有 `001` 之后）各步骤的硬性规则：
 
 1. **先建清单** — 步骤 `010` 必须在拆分文件或移动路由**之前**写出 `sop/design-inventory.md`。列出每条路由、每个页签/表格面、主要界面外壳、对话框/sheet、mock/demo 数据来源与大致行数/实体数，以及 **字体与字族栈**。
 2. **禁止静默丢弃** — 删除或合并已列出的路由、页签、表格列集或对话框，必须更新清单并写明理由。“清理”“简化”或“PRD 里还没有”本身不够。
-3. **PRD 服从 UI 结构** — 对导航结构而言，`sop/design-inventory.md` 优先于臆测的“导出噪音”过滤。只有清单本身标为 `dead`/`scaffold` 的死脚手架控件，才可降级。
-4. **mock 保留到 seed 对等** — 不要用空 API 响应替换 demo 数据。步骤 `040` 优先从 `web/` mock 机械提取；seed 与 Figma 有分歧时写出 seed **差异记录**（含 `figma-suspect`）；步骤 `080` 在删除 mock 前必须复核 `sop/seed-coverage.md`（含 media↔text 配对）。
-5. **主题化只动颜色；`default` = Figma** — 步骤 `011` 把导出里正在用的颜色映射到名为 `default` 的主题 id，并以它启动。现成色板只作切换器选项。不要为了迁就某套现成色板去改字体、字号阶梯、布局、间距或导航；映射写在 `sop/theme-default.md`。
+3. **PRD 服从 UI 结构** — 对导航结构而言，`sop/design-inventory.md` 优先于臆测的“噪音”过滤。只有清单本身标为 `dead`/`scaffold` 的死脚手架控件，才可降级。
+4. **mock 保留到 seed 对等** — 不要用空 API 响应替换 demo 数据。步骤 `040` 优先从 `web/` mock 机械提取；seed 与设计基线有分歧时写出 seed **差异记录**（mock 可疑时含 `figma-suspect`）；步骤 `080` 在删除 mock 前必须复核 `sop/seed-coverage.md`（含 media↔text 配对）。
+5. **主题化只动颜色；`default` = 产品外观** — Figma 路径上，步骤 `011` 把导出颜色映射到主题 id `default` 并以它启动（现成色板只作切换器）。不要为迁就现成色板去改字体、字号阶梯、布局、间距或导航；映射写在 `sop/theme-default.md`。
 
 ### `web/src` 目录职责
 
@@ -209,15 +223,16 @@ naan -pwm cmballet
 
 ## 本 SOP 的设计取舍
 
-- 从 Figma 原型开始：步骤 `000` 必须先把导出结果放到 `web/`，再做规格或后端工作。轻量导出脚手架可落到 `sop/figma-archive/`；**权威 Figma 原件保留在本树之外**，便于并行对照。
-- 步骤 `000` **故意删除 `.git`**，使代理无法 checkout / reset 回原始 Figma 导出。产品历史从 WorldMan 布局提交开始。
+- **Web 来源：** Figma Make（`005` → `010a`）或原生（`001` → 创建 web → `005` → `010z`）。步骤 `005` 共用。
+- **Figma 路径：** `005` 把导出放到 `web/`；轻量脚手架可落到 `sop/figma-archive/`；**权威 Figma 原件保留在本树之外**。Figma 跑法下 `005` **故意删除 `.git`**，防止代理 reset 回原始导出。
+- **原生路径：** `001` 在项目根创建前端（规则在提示正文里）；`005` 收进 `web/`；`010z`（+ 可选 `011z`）整理。
 - 设计保真优先于机会主义清理：清单（`010`）→ 在 PRD/schema/seed/集成中尊重 → 最终审计（`150`）对照同一清单。优先用清单 + 路由/页签冒烟，而不是昂贵的视觉回归/截图门控（token 成本）。
 - SOP 驱动的 git 提交（`CHECKPOINT.md`）在每个步骤中持续进行，前缀 `[sopNNN]`，使演进可 bisect。
-- 步骤 `011`（主题化）是带 `extend: previous` 的可选内容：被纳入时，**sopwin 将其并入 `010`，图上仍是一步**。不要去掉 `extend` 去发明独立节点——可见的 **SOP 步骤数是产品契约的一部分**，完善包时不得随意增减 seq 编号。
-- 同一序号下的 Chat（`*.get`）与 Code（`*.md`）轨是**备选**：运行时只选**其一**。有对话上下文时用 Chat；若项目已由其他路径推进、早期步骤无法重放且 Chat 上下文已丢失，则改用 Code。同一次构建中不要对同一序号跑两条轨。
+- 步骤 `011`（主题化）是带 `extend: previous` 的可选内容：被纳入时，**sopwin 将其并入 `010a`，图上仍是一步**。不要去掉 `extend` 去发明独立节点——可见的 **SOP 步骤数是产品契约的一部分**，完善包时不得随意增减 seq 编号。
+- 同一序号下的 Chat（`*.get`）与 Code（`*.md`）轨是**备选**：运行时只选**其一**。有对话上下文时用 Chat；若项目已由其他路径推进、早期步骤无法重放且 Chat 上下文已丢失，则改用 Code。同一次构建中不要对同一序号跑两条轨。（`010a` vs `010z` 是序号 `010` 的 web 来源 select。）
 - `schema.prisma` 与 `seed.ts` 分开生成，避免输出过长，并用 seed 对领域模型做压力测试。
-- Seed 优先**提取** Figma/web demo 数据，而非发明新 demo 行；保持 media↔text 配对；记录差异（`matched` / `seed-enriched` / `figma-suspect` / …），而不是静默“修复”或整套替换；seed 生成不得静默改写 schema。
-- 步骤 `011` 必须把 Figma 颜色交付为主题 `default`（启动默认）；可选现成色板绝不能成为首次渲染主题。
+- Seed 优先**提取** web demo / mock 数据，而非发明新 demo 行；保持 media↔text 配对；记录差异（`matched` / `seed-enriched` / `figma-suspect` / …），而不是静默“修复”或整套替换；seed 生成不得静默改写 schema。
+- 步骤 `011`（Figma 路径）必须把 Figma 颜色交付为主题 `default`（启动默认）；可选现成色板绝不能成为首次渲染主题。
 - Seed 若在后端提示（`050`）之后跑，可选用请求修订：`prisma/request-for-refactor.md` 和/或 `sop/Backend amends.md`（经 `<optional>`）。步骤 `060` 合并二者并删除请求文件。
 - 跨模块引用是标量 cuid2 字段 + API 查询，不是跨库 FK（除非明确要求）。
 - 施工期工作文档放在 `sop/`（`PRD.md`、`TODO.md`、`TUC.md`、`NTC.md`、`ECS.md`、`design-inventory.md`、`seed-coverage.md`、`theme-default.md`）；构建/重构期间持续更新。

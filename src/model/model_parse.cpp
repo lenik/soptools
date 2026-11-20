@@ -445,7 +445,7 @@ std::optional<SopStep> parse_sop_file(const std::string &path) {
     const size_t slash = path.find_last_of("/\\");
     const std::string filename = slash == std::string::npos ? path : path.substr(slash + 1);
 
-    /* New: 020a.___gpt.create_prd.get / 000a._shell.refactor_figma.sh
+    /* New: 020a.___gpt.create_prd.get / 005a._shell.refactor_figma.sh
      * Legacy: 020gpt.create_prd.md / 020alt_codex.create_prd.md */
     static const std::regex name_re_new(R"(^(\d{3})([a-zA-Z])\.(_*[^.]+)\.([^.]+)\.(md|sh|get)$)");
     static const std::regex name_re_legacy(R"(^(\d{3})([^.]+)\.([^.]+)\.md$)");

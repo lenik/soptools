@@ -1,5 +1,7 @@
 soptools (1.3.1) unstable; urgency=medium
 
+  * WorldMan 2.0.0: layout step `000`→`005` (shared); native `001` authoring
+    standards; `010a` Figma vs `010z` native organize.
   * sopdlg: rename from copydlg; Save-As / Parse / Append-To; file drop
     Accept; same-monitor placement.
   * Append-To: sop/<file> from Pattern (delete); worldman chat steps use it

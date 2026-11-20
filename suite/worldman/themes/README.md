@@ -11,7 +11,7 @@ themes/
   catalog.tsv
 ```
 
-- `000` seeds `$PROJECT/sop/themes/` as a **fork** (palettes + generate script)
+- `005` seeds `$PROJECT/sop/themes/` as a **fork** (palettes + generate script)
 - `011` generates app CSS from the fork; recommended web styleclass names
 - Country packs cover **zfr L2 + L3** (Tier I–III) locales
 

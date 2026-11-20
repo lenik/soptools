@@ -5,6 +5,24 @@ Shipped projects pin the template they ran in `sop/template-version` (written
 by step `010`). Use this file + [`RETROFIT-zh_CN.md`](./RETROFIT-zh_CN.md) to
 self-iterate when the pack moves ahead.
 
+## 2.0.0 — 2026-11-20
+
+- **Breaking renumber:** former layout step `000` → **`005`** (shared by
+  Figma Make and native paths). Commit prefix `[sop005]`.
+- **Native path:** new `001` code step creates the front-end at project root
+  with rules **inline in the prompt** (exclude on Figma path; not SPA-mandated).
+  Shared `005` scoops into `web/`; then `010z` organizes.
+- **`010` select:** `010a` = Figma Make refactor (explicit Figma background);
+  `010z` = organize native agent-built web. Optional `011a` still merges into
+  `010a` only.
+- README / CHECKPOINT / suite table / retrofit synced (default + zh_CN).
+- AI-facing `.md` prompts use plain language (no SOP step-id / sopwin jargon);
+  operator routing stays in README.
+- Native `001`: front-end at project root (no `web/` yet; no side-file the next
+  agent must discover; do not hard-require SPA). `001`/`010z`/`011`/`040z`/
+  `080`/`150` avoid Figma jargon for AI; `011z` mirrors theming onto the native
+  `010z` variant.
+
 ## 1.7.0 — 2026-11-13
 
 - Tech stack flexibility: Fastify / Vite+React / Prisma / pnpm remain

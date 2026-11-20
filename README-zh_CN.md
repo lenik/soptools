@@ -4,8 +4,9 @@
 引导你完成 shell 脚本、AI 提示采集（`.get`）以及 Code 实现提示，并在
 wxWidgets 图形界面（`sopwin`）或控制台中跟踪分支选择与进度。
 
-默认 SOP 套件用于从 Figma 原型导出构建 **WorldMan** 模块（web + backend + 可选
-mobile）。语言分支：`default`（英文）、`zh_CN`、`ja`。
+默认 SOP 套件用于构建 **WorldMan** 模块（web + backend + 可选 mobile）；web 可来自
+Figma Make 或原生代理创建（共用布局 `005`；`010` 变体）。语言分支：`default`
+（英文）、`zh_CN`、`ja`。
 
 ## 功能
 
@@ -139,7 +140,7 @@ GUI **查看 → 语言** 在当前套件内切换 `default` / `zh_CN` / `ja`（
 <seq><variant>.<_padded_role>.<title>.(md|sh|get)
 ```
 
-例：`000a._shell.refactor_figma.sh`、`020a.__chat.create_prd.get`、
+例：`005a._shell.refactor_figma.sh`、`020a.__chat.create_prd.get`、
 `060a.__code.implement_backend.md`。
 
 - **seq** — 三位序号，分支共享

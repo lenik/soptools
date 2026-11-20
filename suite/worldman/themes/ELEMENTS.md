@@ -1,7 +1,7 @@
 # WorldMan theme elements
 
 Color values live in grouped `.mjs` palettes (like minor-themes).
-Project `sop/themes/` is a **fork** of this pack (seeded by SOP `000`).
+Project `sop/themes/` is a **fork** of this pack (seeded by SOP `005`).
 
 ```text
 themes/

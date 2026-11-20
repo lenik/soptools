@@ -49,11 +49,11 @@ int main(void) {
 
     expect_true("humanize create_prd", humanize_name("create_prd") == "Create Prd");
 
-    auto step = parse_sop_file((sop_dir / "000a._shell.refactor_figma.sh").string());
+    auto step = parse_sop_file((sop_dir / "005a._shell.refactor_figma.sh").string());
     expect_true("parse shell step", step.has_value());
     if (step) {
-        expect_eq_int("seq", step->seq, 0);
-        expect_eq_str("step id", sop_step_id(*step), "000ashell");
+        expect_eq_int("seq", step->seq, 5);
+        expect_eq_str("step id", sop_step_id(*step), "005ashell");
         expect_true("variant a", step->variant == 'a');
         expect_true("role shell", step->role == SopRole::Shell);
         expect_true("has shell script", !step->shell_script.empty());

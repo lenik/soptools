@@ -6,7 +6,7 @@ WorldMan 步骤运行期间，**随工作演进**提交——每完成一块连�
 
 ## 主题前缀
 
-每条 **SOP 驱动**的提交（当前步骤的代理/shell 工作）必须以 `[sopNNN]` 开头，其中 `NNN` 是当前步骤序号（`000`、`010`、`080`…）。例：活动步骤 id 为 `200` 时用 `[sop200]`。
+每条 **SOP 驱动**的提交（当前步骤的代理/shell 工作）必须以 `[sopNNN]` 开头，其中 `NNN` 是当前步骤序号（`001`、`005`、`010`、`080`…）。例：活动步骤 id 为 `200` 时用 `[sop200]`。
 
 ```text
 [sop010] freeze design inventory before refactor
@@ -47,7 +47,7 @@ EOF
 | 产物 | 写出 / 更新方 | 用途 |
 |------|---------------|------|
 | `sop/template-version` | `010` | 钉住 `suite=worldman` + 流程包 `version=`，便于对照 CHANGELOG / 改造清单 |
-| `sop/design-inventory.md` | `010`（重构前）；UI 结构有意变更时更新 | 基线路由、页签、界面外壳、字体、mock 来源 |
-| `sop/figma-archive/` | `000` | 保留的 Figma 导出元数据（不是产品源码） |
-| `sop/theme-default.md` | `011`（纳入 / 并入 `010` 时） | Figma 颜色作为主题 `default` + 未改动的字体栈 |
+| `sop/design-inventory.md` | `010`（结构工作前）；UI 结构有意变更时更新 | 基线路由、页签、界面外壳、字体、mock 来源 |
+| `sop/figma-archive/` | `005`（Figma 跑法） | 保留的 Figma 导出元数据（不是产品源码） |
+| `sop/theme-default.md` | `011`（纳入 / 并入 `010a` 时） | Figma 颜色作为主题 `default` + 未改动的字体栈 |
 | `sop/seed-coverage.md` | `040`；`080` 复核 | 删除 mock 前的 mock/demo → seed 对等 + 差异记录 |

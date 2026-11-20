@@ -36,7 +36,7 @@ the Meson build rasterizes 32×32 PNGs into the build dir / install prefix
 ## worldman
 
 Guided construction of a **WorldMan** module (web + backend + optional mobile)
-from a Figma prototype export.
+from Figma Make **or** a native agent-built web (shared `005`; `010` variants).
 
 ```text
 suite/worldman/
@@ -46,7 +46,7 @@ suite/worldman/
     RETROFIT.md       # pointer / EN stub
     default/          # English prompts and scripts
     zh_CN/            # Simplified Chinese
-    themes/           # catalog/ + minor|vibe|country/*.mjs → $PROJECT/sop/themes/ in 000
+    themes/           # catalog/ + minor|vibe|country/*.mjs → $PROJECT/sop/themes/ in 005
 ```
 
 Already-built apps: use [`worldman/RETROFIT-zh_CN.md`](./worldman/RETROFIT-zh_CN.md)
@@ -56,9 +56,10 @@ Rough coverage (same step ids across branches):
 
 | Seq | Role | Purpose |
 |-----|------|---------|
-| 000 | shell | Refactor Figma export into WorldMan layout; archive scaffolding; delete `.git` (no revert to export); seed `sop/themes/`; `[sop000]` commit |
-| 010 | codex | Freeze `sop/design-inventory.md`; refactor web; root `package.json` `db:*` / `dev:*` scripts; localize demo assets (Google* via `:8118`); evolving `[sop010]` commits |
-| 011 | codex | Optional theming (`extend: previous` → merges into `010` when included) |
+| 001 | codex | **Native only:** create front-end at project root (rules inline in the prompt) |
+| 005 | shell | **Shared** layout: scoop app into `web/` + parent dirs (Figma archive when export); seed `sop/themes/`; `[sop005]` |
+| 010 | codex | **Select:** `a` refactor export web **or** `z` organize agent-built web; inventory; root scripts; `[sop010]` |
+| 011 | codex | Optional theming (`extend: previous` → merges into matching `010` variant: `011a`/`011z`) |
 | 020 | gpt/codex | PRD (inventory-backed UI structure) |
 | 030–040 | gpt/codex | Prisma schema + seed (mock extraction + `seed-coverage.md`) |
 | 050–070 | gpt/codex | Backend design / implement / API tests |

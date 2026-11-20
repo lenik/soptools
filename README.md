@@ -7,8 +7,9 @@ tracks branch choices and progress in a wxWidgets GUI (`sopwin`) or a console
 session.
 
 The default SOP suite builds a **WorldMan** module (web + backend + optional
-mobile) from a Figma prototype export. Localized branches ship for English
-(`default`), Simplified Chinese (`zh_CN`), and Japanese (`ja`).
+mobile) from Figma Make **or** a native agent-built web (shared layout `005`;
+`010` variants). Localized branches ship for English (`default`), Simplified
+Chinese (`zh_CN`), and Japanese (`ja`).
 
 ## Features
 
@@ -161,7 +162,7 @@ current suite (reloads steps; project config is keyed as
 <seq><variant>.<_padded_role>.<title>.(md|sh|get)
 ```
 
-Examples: `000a._shell.refactor_figma.sh`, `020a.__chat.create_prd.get`,
+Examples: `005a._shell.refactor_figma.sh`, `020a.__chat.create_prd.get`,
 `060a.__code.implement_backend.md`.
 
 - **seq** — three-digit order key shared by branch alternatives

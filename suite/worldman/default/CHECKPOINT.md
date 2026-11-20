@@ -10,8 +10,8 @@ edit dropped a tab. Prefer several smaller commits inside the same step.
 ## Subject prefix
 
 Every **SOP-driven** commit (agent/shell work for the active step) must start
-with `[sopNNN]` where `NNN` is the current step sequence (`000`, `010`, `080`,
-…). Example: `[sop200]` when the active step id is `200`.
+with `[sopNNN]` where `NNN` is the current step sequence (`001`, `005`, `010`,
+`080`, …). Example: `[sop200]` when the active step id is `200`.
 
 ```text
 [sop010] freeze design inventory before refactor
@@ -62,7 +62,7 @@ Commits in that merged run use `[sop010]` (one active step id on the graph).
 | Artifact | Written / updated by | Purpose |
 |----------|----------------------|---------|
 | `sop/template-version` | `010` | Pins `suite=worldman` + pack `version=` for later CHANGELOG / retrofit diffs |
-| `sop/design-inventory.md` | `010` (before refactor); updated when UI structure intentionally changes | Baseline routes, tabs, chrome, fonts, mock sources |
-| `sop/figma-archive/` | `000` | Preserved Figma export metadata (not product source) |
-| `sop/theme-default.md` | `011` (when included / merged into `010`) | Figma colors as theme `default` + unchanged font stacks |
+| `sop/design-inventory.md` | `010` (before structural work); updated when UI structure intentionally changes | Baseline routes, tabs, chrome, fonts, mock sources |
+| `sop/figma-archive/` | `005` (Figma runs) | Preserved Figma export metadata (not product source) |
+| `sop/theme-default.md` | `011` (when included / merged into `010a`) | Figma colors as theme `default` + unchanged font stacks |
 | `sop/seed-coverage.md` | `040`; rechecked by `080` | Mock/demo → seed parity + discrepancy log before mock removal |
