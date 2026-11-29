@@ -5,6 +5,7 @@
  */
 
 #include "model/model.hpp"
+#include "model/step_interact.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -49,11 +50,11 @@ int main(void) {
 
     expect_true("humanize create_prd", humanize_name("create_prd") == "Create Prd");
 
-    auto step = parse_sop_file((sop_dir / "005a._shell.refactor_figma.sh").string());
+    auto step = parse_sop_file((sop_dir / "004a._shell.ensure_layout.sh").string());
     expect_true("parse shell step", step.has_value());
     if (step) {
-        expect_eq_int("seq", step->seq, 5);
-        expect_eq_str("step id", sop_step_id(*step), "005ashell");
+        expect_eq_int("seq", step->seq, 4);
+        expect_eq_str("step id", sop_step_id(*step), "004ashell");
         expect_true("variant a", step->variant == 'a');
         expect_true("role shell", step->role == SopRole::Shell);
         expect_true("has shell script", !step->shell_script.empty());
@@ -64,6 +65,7 @@ int main(void) {
         expect_true("not user", !step->is_user());
         expect_true("shell not prompt copy", step->is_automatable() && !step->is_prompt_copy());
         expect_true("shell not alt", !step->is_alt_branch());
+        expect_true("004 parent 001a", step->parents.size() == 1 && step->parents[0] == "001a");
     }
 
     auto gpt = parse_sop_file((sop_dir / "020a.__chat.create_prd.get").string());
@@ -158,12 +160,53 @@ int main(void) {
         expect_true("alt prompt copy", alt->is_prompt_copy());
     }
 
+    auto figm = parse_sop_file((sop_dir / "001a.__figm.create_web.get").string());
+    expect_true("parse figm 001a", figm.has_value());
+    if (figm) {
+        expect_eq_str("figm id", sop_step_id(*figm), "001afigm");
+        expect_true("figm role", figm->role == SopRole::Figm);
+        expect_true("figm get", figm->is_figm_get());
+        expect_true("figm paste get", figm->is_paste_get());
+        expect_true("figm has input", step_has_input_variables(*figm));
+        auto inputs = parse_inputs(figm->body);
+        expect_eq_int("figm input count", static_cast<int>(inputs.size()), 1);
+        if (!inputs.empty()) {
+            expect_eq_str("figm input title", inputs[0].title, "Web creation prompt");
+        }
+    }
+
+    auto create_web = parse_sop_file((sop_dir / "007z.__code.create_web.md").string());
+    expect_true("parse 007z create_web", create_web.has_value());
+    if (create_web) {
+        expect_eq_str("007z id", sop_step_id(*create_web), "007zcode");
+        expect_true("007z alt", create_web->is_alt_branch());
+        expect_true("007z has input", step_has_input_variables(*create_web));
+        expect_true("007z parent 004a",
+                    create_web->parents.size() == 1 && create_web->parents[0] == "004a");
+        expect_true("007z mentions web/", create_web->body.find("`web/`") != std::string::npos ||
+                                              create_web->body.find("web/") != std::string::npos);
+        expect_true("007z Tailwind", create_web->body.find("Tailwind") != std::string::npos);
+    }
+
+    {
+        const std::string sample =
+            "Lead\n<input title=\"Web creation prompt\">\ndefault ask\n</input>\nTail\n";
+        auto inputs = parse_inputs(sample);
+        expect_eq_int("parse_inputs count", static_cast<int>(inputs.size()), 1);
+        std::string applied =
+            apply_step_interactions(sample, {}, {}, {}, {}, inputs, {"build a ballet app"}, "");
+        expect_true("input replaced", applied.find("build a ballet app") != std::string::npos);
+        expect_true("input tag gone", applied.find("<input") == std::string::npos);
+        expect_true("lead kept", applied.rfind("Lead", 0) == 0);
+    }
+
     SopDefinition def = load_sop_directory(sop_dir.string());
     expect_true("load sop dir", !def.steps.empty());
     expect_true("011 absorbed into 010", def.steps.count("011acode") == 0);
     expect_true("010 remains", def.steps.count("010acode") == 1);
     if (def.steps.count("010acode")) {
-        const std::string &body = def.steps.at("010acode").body;
+        const SopStep &s010 = def.steps.at("010acode");
+        const std::string &body = s010.body;
         expect_true("010 body has refactor", body.find("Refactor") != std::string::npos ||
                                                  body.find("refactor") != std::string::npos);
         expect_true("010 body has theme extend", body.find("Theme") != std::string::npos ||
@@ -172,7 +215,26 @@ int main(void) {
         /* Frontmatter is stripped before merge; body prose may still mention the key. */
         expect_true("no yaml frontmatter fence in merged body",
                     body.rfind("---", 0) != 0 && body.find("\n---\n") == std::string::npos);
+        expect_true("010 single parent after hub synth", s010.parents.size() == 1);
+        expect_true("010 parent is hub", !s010.parents.empty() && s010.parents[0].rfind("hub", 0) == 0);
     }
+    if (def.steps.count("010zcode")) {
+        const SopStep &s010z = def.steps.at("010zcode");
+        expect_true("010z reuses same hub",
+                    !s010z.parents.empty() && def.steps.at("010acode").parents == s010z.parents);
+    }
+    expect_true("join hub synthesized", !def.join_hubs.empty());
+    if (!def.join_hubs.empty()) {
+        expect_eq_int("hub parent count", static_cast<int>(def.join_hubs[0].parents.size()), 2);
+        expect_true("hub has 004a",
+                    std::find(def.join_hubs[0].parents.begin(), def.join_hubs[0].parents.end(),
+                              "004a") != def.join_hubs[0].parents.end());
+        expect_true("hub has 007z",
+                    std::find(def.join_hubs[0].parents.begin(), def.join_hubs[0].parents.end(),
+                              "007z") != def.join_hubs[0].parents.end());
+    }
+    expect_true("short id helper", sop_short_id(4, 'a') == "004a");
+    expect_eq_str("find by short", find_step_id_by_short(def, "004a"), "004ashell");
     expect_true("no seq 11 after merge",
                 std::find(def.seq_order.begin(), def.seq_order.end(), 11) == def.seq_order.end());
     expect_true("branch at 020", def.branch_groups[20].step_ids.size() >= 2);

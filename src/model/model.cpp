@@ -23,6 +23,25 @@ std::string sop_step_id(const SopStep &step) {
     return buf;
 }
 
+std::string sop_short_id(int seq, char variant) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%03d%c", seq, variant);
+    return buf;
+}
+
+std::string sop_short_id(const SopStep &step) {
+    return sop_short_id(step.seq, step.variant);
+}
+
+std::string find_step_id_by_short(const SopDefinition &def, const std::string &short_id) {
+    for (const auto &kv : def.steps) {
+        if (sop_short_id(kv.second) == short_id) {
+            return kv.first;
+        }
+    }
+    return {};
+}
+
 std::string humanize_name(const std::string &name) {
     std::string out;
     out.reserve(name.size() + 8);
@@ -76,6 +95,12 @@ std::string resolve_step_id_alias(const SopDefinition &def, const std::string &i
     if (auto a = try_one("code", "codex"); !a.empty()) {
         return a;
     }
+    if (auto a = try_one("figma", "figm"); !a.empty()) {
+        return a;
+    }
+    if (auto a = try_one("figm", "figma"); !a.empty()) {
+        return a;
+    }
     return id;
 }
 
@@ -95,6 +120,8 @@ std::string SopStep::role_label() const {
         return "Chat";
     case SopRole::Code:
         return "Code";
+    case SopRole::Figm:
+        return "Figm";
     case SopRole::AltCode:
         return "Alt Code";
     default:
@@ -110,8 +137,8 @@ bool SopStep::is_alt_branch() const {
 }
 
 bool SopStep::is_user() const {
-    return role == SopRole::Chat || role == SopRole::Code || role == SopRole::AltCode ||
-           kind == SopStepKind::AiOutput;
+    return role == SopRole::Chat || role == SopRole::Code || role == SopRole::Figm ||
+           role == SopRole::AltCode || kind == SopStepKind::AiOutput;
 }
 
 bool SopStep::is_action() const {
@@ -123,13 +150,24 @@ bool SopStep::is_automatable() const {
 }
 
 bool SopStep::is_prompt_copy() const {
-    return role == SopRole::Chat || role == SopRole::Code || role == SopRole::AltCode;
+    return role == SopRole::Chat || role == SopRole::Code || role == SopRole::Figm ||
+           role == SopRole::AltCode;
 }
 
 bool SopStep::is_chat_get() const {
     return role == SopRole::Chat &&
            (extension == "get" ||
             (filename.size() >= 4 && filename.compare(filename.size() - 4, 4, ".get") == 0));
+}
+
+bool SopStep::is_figm_get() const {
+    return role == SopRole::Figm &&
+           (extension == "get" ||
+            (filename.size() >= 4 && filename.compare(filename.size() - 4, 4, ".get") == 0));
+}
+
+bool SopStep::is_paste_get() const {
+    return is_chat_get() || is_figm_get();
 }
 
 bool SopStep::is_code() const {

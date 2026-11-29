@@ -1,6 +1,8 @@
 #ifndef MODEL_MODEL_HPP
 #define MODEL_MODEL_HPP
 
+#include "model/suite_schema.hpp"
+
 #include <map>
 #include <optional>
 #include <string>
@@ -8,8 +10,9 @@
 
 enum class SopRole {
     Shell,
-    Chat, /* formerly Gpt */
+    Chat, /* formerly Gpt — ChatGPT */
     Code, /* formerly Codex */
+    Figm, /* Figma Make — copy/paste like chat */
     AltCode,
     Other,
 };
@@ -67,7 +70,7 @@ enum class SopExtend {
 
 struct SopStep {
     int seq = 0;
-    /* 'a' = default / preferred; 'z' = optional / alternative branch. */
+    /* Filename sort key only (a/k/z/…); no enablement meaning — use Require-*. */
     char variant = 'a';
     std::string role_slug;
     SopRole role = SopRole::Other;
@@ -81,6 +84,10 @@ struct SopStep {
     std::string body;
     SopStepKind kind = SopStepKind::Manual;
     SopExtend extend = SopExtend::None;
+    /* Graph parents as short ids (`001a`); empty → default = prior seq all vars. */
+    std::vector<std::string> parents;
+    /* Enablement from suite schema config (Require-* attributes). */
+    SopStepRequire require;
 
     std::string shell_script;
     std::vector<std::string> output_paths;
@@ -107,6 +114,8 @@ struct SopStep {
     bool is_automatable() const;
     bool is_prompt_copy() const;
     bool is_chat_get() const;
+    bool is_figm_get() const;
+    bool is_paste_get() const; /* chat or figm .get (sopdlg --paste) */
     bool is_code() const;
     bool has_parse_format(const std::string &fmt) const;
 
@@ -121,11 +130,19 @@ struct SopBranchGroup {
     std::vector<std::string> step_ids;
 };
 
+/* Graph-only join: only hubs may list multiple parents. Steps with multi-parent
+ * frontmatter are rewritten to parent a shared hub (same parent set → reuse). */
+struct SopJoinHub {
+    std::string id; /* hub1, hub2, … */
+    std::vector<std::string> parents; /* short ids, sorted */
+};
+
 struct SopDefinition {
     std::string sop_dir;
     std::map<std::string, SopStep> steps;
     std::vector<int> seq_order;
     std::map<int, SopBranchGroup> branch_groups;
+    std::vector<SopJoinHub> join_hubs;
 };
 
 struct SopRuntimeOptions {
@@ -141,9 +158,14 @@ struct SopRuntimeOptions {
 SopRole parse_role_slug(const std::string &slug);
 SopStepKind infer_step_kind(const SopStep &step);
 std::string sop_step_id(const SopStep &step);
+/* Compact id for parent refs: `001a` (seq + variant, no role). */
+std::string sop_short_id(const SopStep &step);
+std::string sop_short_id(int seq, char variant);
 std::string humanize_name(const std::string &name);
 std::string pad_role_slug(const std::string &slug);
 std::string resolve_step_id_alias(const SopDefinition &def, const std::string &id);
+/* Resolve short id (`001a`) to full step id (`001afigm`) in def, or empty. */
+std::string find_step_id_by_short(const SopDefinition &def, const std::string &short_id);
 std::optional<SopStep> parse_sop_file(const std::string &path);
 bool write_sop_file(const SopStep &step, const std::string &dir, std::string *error = nullptr);
 SopDefinition load_sop_directory(const std::string &dir);

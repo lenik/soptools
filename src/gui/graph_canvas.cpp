@@ -69,10 +69,9 @@ SopGraphCanvas::SopGraphCanvas(wxWindow *parent, SopEngine *engine)
 }
 
 void SopGraphCanvas::SetCurrentIndex(size_t index) {
-    selected_step_id_.clear();
-    for (auto &n : nodes_) {
-        n.is_current = n.on_active_path && n.path_index == index;
-        n.selected = false;
+    for (auto *n : steps_) {
+        n->is_current = n->on_active_path && n->path_index == index;
+        n->selected = n->step_id == selected_step_id_;
     }
     Refresh(false);
 }
@@ -146,18 +145,22 @@ wxPoint SopGraphCanvas::ClampPanPoint(wxPoint pan) const {
         return pan;
     }
     const int margin = 8;
-    const int gw = static_cast<int>(graph_size_.x * zoom_);
-    const int gh = static_cast<int>(graph_size_.y * zoom_);
-    if (gw + 2 * margin <= client.x) {
-        pan.x = std::clamp(pan.x, margin, client.x - gw - margin);
-    } else {
-        pan.x = std::clamp(pan.x, client.x - gw - margin, margin);
-    }
-    if (gh + 2 * margin <= client.y) {
-        pan.y = std::clamp(pan.y, margin, client.y - gh - margin);
-    } else {
-        pan.y = std::clamp(pan.y, client.y - gh - margin, margin);
-    }
+    /* Content may extend above/left of (0,0) after design drag — clamp against
+     * the real bbox so panning can still reveal those nodes. */
+    const int left = static_cast<int>(content_min_.x * zoom_);
+    const int top = static_cast<int>(content_min_.y * zoom_);
+    const int right = static_cast<int>(graph_size_.x * zoom_);
+    const int bottom = static_cast<int>(graph_size_.y * zoom_);
+    auto clamp_axis = [](int v, int content_lo, int content_hi, int client_size, int margin) {
+        const int min_pan = client_size - margin - content_hi;
+        const int max_pan = margin - content_lo;
+        if (min_pan <= max_pan) {
+            return std::clamp(v, min_pan, max_pan);
+        }
+        return max_pan; /* content fits: pin start at margin */
+    };
+    pan.x = clamp_axis(pan.x, left, right, client.x, margin);
+    pan.y = clamp_axis(pan.y, top, bottom, client.y, margin);
     return pan;
 }
 
@@ -167,30 +170,33 @@ wxPoint SopGraphCanvas::FillHorizontalPan(wxPoint pan) const {
         return pan;
     }
     const int margin = 8;
-    const int gw = static_cast<int>(graph_size_.x * zoom_);
+    const int left = static_cast<int>(content_min_.x * zoom_);
+    const int right = static_cast<int>(graph_size_.x * zoom_);
+    const int min_pan = client.x - margin - right;
+    const int max_pan = margin - left;
     /* Prefer a filled viewport: no empty gutters when the graph is wider;
-     * when narrower, pin left so empty space is only on the right. */
-    if (gw + 2 * margin <= client.x) {
-        pan.x = margin;
+     * when narrower, pin content-left so empty space is only on the right. */
+    if (min_pan <= max_pan) {
+        pan.x = std::clamp(pan.x, min_pan, max_pan);
     } else {
-        pan.x = std::clamp(pan.x, client.x - gw - margin, margin);
+        pan.x = max_pan;
     }
     return pan;
 }
 
 std::vector<const SopGraphNode *> SopGraphCanvas::CollectFocusNodes(const std::string &step_id) const {
     std::vector<const SopGraphNode *> focus;
-    for (const auto &node : nodes_) {
-        if (node.selected) {
-            focus.push_back(&node);
+    for (const auto *node : steps_) {
+        if (node->selected) {
+            focus.push_back(node);
         }
     }
     if (!focus.empty()) {
         return focus;
     }
-    for (const auto &node : nodes_) {
-        if (node.step_id == step_id) {
-            focus.push_back(&node);
+    for (const auto *node : steps_) {
+        if (node->step_id == step_id) {
+            focus.push_back(node);
             break;
         }
     }
@@ -199,9 +205,9 @@ std::vector<const SopGraphNode *> SopGraphCanvas::CollectFocusNodes(const std::s
 
 std::vector<const SopGraphNode *> SopGraphCanvas::CollectVisibleNodes(wxPoint pan) const {
     std::vector<const SopGraphNode *> visible;
-    for (const auto &node : nodes_) {
-        if (IsNodeInViewport(node, pan)) {
-            visible.push_back(&node);
+    for (const auto *node : steps_) {
+        if (node && IsNodeInViewport(*node, pan)) {
+            visible.push_back(node);
         }
     }
     return visible;
@@ -313,9 +319,9 @@ bool SopGraphCanvas::IsNodeInViewport(const SopGraphNode &node, wxPoint pan) con
 }
 
 void SopGraphCanvas::ScrollToCurrentNode(bool animated) {
-    for (const auto &node : nodes_) {
-        if (node.is_current) {
-            ScrollToStepId(node.step_id, animated);
+    for (const auto *node : steps_) {
+        if (node->is_current) {
+            ScrollToStepId(node->step_id, animated);
             return;
         }
     }
@@ -335,14 +341,18 @@ void SopGraphCanvas::OnPanAnimTimer(wxTimerEvent &) {
 
 void SopGraphCanvas::SetSelectedStep(const std::string &step_id) {
     selected_step_id_ = step_id;
-    for (auto &n : nodes_) {
-        n.selected = n.step_id == selected_step_id_;
+    selected_join_id_.clear();
+    for (auto *n : steps_) {
+        n->selected = n->step_id == selected_step_id_;
+    }
+    for (auto *j : joins_) {
+        j->selected = false;
     }
     Refresh(false);
 }
 
 void SopGraphCanvas::SyncNodeStates() {
-    if (!engine_ || nodes_.empty()) {
+    if (!engine_ || steps_.empty()) {
         return;
     }
     const auto &order = engine_->active_steps();
@@ -350,20 +360,22 @@ void SopGraphCanvas::SyncNodeStates() {
     for (size_t i = 0; i < order.size(); i++) {
         path_index[order[i]] = i;
     }
-    for (auto &node : nodes_) {
-        node.included = engine_->is_included(node.step_id);
-        node.on_active_path = path_index.count(node.step_id) > 0;
-        node.started = engine_->is_started(node.step_id);
-        node.is_current = node.on_active_path && path_index[node.step_id] == engine_->current_index();
-        node.selected = node.step_id == selected_step_id_;
-        if (node.on_active_path) {
-            node.path_index = path_index[node.step_id];
+    for (auto *node : steps_) {
+        node->included = engine_->is_included(node->step_id);
+        node->on_active_path = path_index.count(node->step_id) > 0;
+        node->started = engine_->is_started(node->step_id);
+        node->is_current = node->on_active_path && path_index[node->step_id] == engine_->current_index();
+        node->selected = node->step_id == selected_step_id_;
+        if (node->on_active_path) {
+            node->path_index = path_index[node->step_id];
         }
-        const SopStep &step = engine_->definition().steps.at(node.step_id);
-        node.show_check = step.is_action() && engine_->is_complete(node.step_id);
-        node.show_error = step.status == SopStepStatus::Error;
-        node.has_input_variables = step_has_input_variables(step);
+        const SopStep &step = engine_->definition().steps.at(node->step_id);
+        node->show_check = step.is_action() && engine_->is_complete(node->step_id);
+        node->show_error = step.status == SopStepStatus::Error;
+        node->has_input_variables = step_has_input_variables(step);
     }
+    /* Refresh edge active flags when the active branch/path changes. */
+    RewireEdges();
     Refresh(false);
 }
 
@@ -375,9 +387,140 @@ void SopGraphCanvas::RedrawGraph() {
     zoom_ = default_zoom_;
     user_panned_ = false;
     layout_cols_key_ = 0;
+    if (!design_mode_) {
+        design_pos_.clear();
+    }
     RelayoutIfNeeded();
     CenterPan();
     ScrollToCurrentNode(false);
+}
+
+void SopGraphCanvas::SetDesignMode(bool enabled) {
+    if (design_mode_ == enabled) {
+        return;
+    }
+    design_mode_ = enabled;
+    drag_node_ = -1;
+    drag_join_ = -1;
+    if (!design_mode_) {
+        design_pos_.clear();
+        hidden_step_ids_.clear();
+        model_.aliases().clear();
+        layout_cols_key_ = 0;
+        RelayoutIfNeeded();
+        ReportStatus(wxString::FromUTF8("Design mode off."));
+    } else {
+        RememberDesignPositions();
+        ReportStatus(wxString::FromUTF8("Design mode on — drag nodes; Del = placeholder join."));
+        SetCursor(wxCursor(wxCURSOR_SIZING));
+    }
+    if (!design_mode_) {
+        SetCursor(wxCursor(wxCURSOR_HAND));
+    }
+    Refresh(false);
+}
+
+wxString SopGraphCanvas::JoinKindLabel(SopJoinKind kind) const {
+    switch (kind) {
+    case SopJoinKind::MultiParent:
+        return wxString::FromUTF8("Multi-parent join");
+    case SopJoinKind::Placeholder:
+        return wxString::FromUTF8("Placeholder join");
+    case SopJoinKind::ShareReduced:
+        return wxString::FromUTF8("Share-reduced join");
+    case SopJoinKind::ConJoin:
+        return wxString::FromUTF8("Con-join");
+    }
+    return wxString::FromUTF8("Joining node");
+}
+
+void SopGraphCanvas::SelectJoin(int join_index) {
+    if (join_index < 0 || join_index >= static_cast<int>(joins_.size())) {
+        return;
+    }
+    SopGraphJoin &join = *joins_[static_cast<size_t>(join_index)];
+    selected_join_id_ = join.id;
+    selected_step_id_.clear();
+    for (auto *n : steps_) {
+        n->selected = false;
+    }
+    for (auto *j : joins_) {
+        j->selected = j->id == selected_join_id_;
+    }
+    if (join_select_) {
+        join_select_(join);
+    }
+    Refresh(false);
+}
+
+void SopGraphCanvas::RevealAllHidden() {
+    if (hidden_step_ids_.empty() && model_.aliases().empty()) {
+        ReportStatus(wxString::FromUTF8("No hidden nodes to reveal."));
+        return;
+    }
+    /* Flatten: restore every Del-hidden step; relayout rebuilds joins without reductions. */
+    hidden_step_ids_.clear();
+    model_.aliases().clear();
+    selected_join_id_.clear();
+    layout_cols_key_ = 0;
+    RelayoutIfNeeded();
+    ReportStatus(wxString::FromUTF8("Revealed all hidden nodes."));
+    Refresh(false);
+}
+
+void SopGraphCanvas::ToggleSelectedPlaceholder() {
+    if (!design_mode_ || !engine_) {
+        return;
+    }
+
+    /* Del on a selected join that is a placeholder → restore its members. */
+    if (!selected_join_id_.empty()) {
+        for (const auto *join : joins_) {
+            if (join->id != selected_join_id_) {
+                continue;
+            }
+            if (join->join_kind == SopJoinKind::Placeholder || join->join_kind == SopJoinKind::ConJoin ||
+                join->join_kind == SopJoinKind::ShareReduced) {
+                std::vector<const SopGraphJoin *> stack{join};
+                while (!stack.empty()) {
+                    const SopGraphJoin *j = stack.back();
+                    stack.pop_back();
+                    for (const std::string &mid : j->member_ids) {
+                        hidden_step_ids_.erase(mid);
+                    }
+                    for (const auto &inner : j->inner) {
+                        if (inner) stack.push_back(inner.get());
+                    }
+                }
+                selected_join_id_.clear();
+                ReportStatus(wxString::FromUTF8("Restored hidden steps from joining node."));
+                layout_cols_key_ = 0;
+                RelayoutIfNeeded();
+                Refresh(false);
+                return;
+            }
+        }
+    }
+
+    std::string id = selected_step_id_;
+    if (id.empty() && tab_focus_node_ >= 0 && tab_focus_node_ < static_cast<int>(steps_.size())) {
+        id = steps_[static_cast<size_t>(tab_focus_node_)]->step_id;
+    }
+    if (id.empty()) {
+        return;
+    }
+    if (hidden_step_ids_.count(id)) {
+        hidden_step_ids_.erase(id);
+        ReportStatus(wxString::Format(wxString::FromUTF8("%s restored as a step node."),
+                                      wxString::FromUTF8(id)));
+    } else {
+        hidden_step_ids_.insert(id);
+        ReportStatus(wxString::Format(wxString::FromUTF8("%s hidden behind a placeholder join."),
+                                      wxString::FromUTF8(id)));
+    }
+    layout_cols_key_ = 0;
+    RelayoutIfNeeded();
+    Refresh(false);
 }
 
 void SopGraphCanvas::OnSize(wxSizeEvent &evt) {
@@ -423,9 +566,9 @@ void SopGraphCanvas::ShowNodeContextMenu(const wxPoint &screen_pos, const std::s
     auto *excluded = AppendCheckMenuItem(&menu, ID_CTX_EXCLUDED, wxString::FromUTF8("Excluded"), wxART_DELETE);
     excluded->Check(engine_->is_excluded(step_id));
     const SopGraphNode *node = nullptr;
-    for (const auto &n : nodes_) {
-        if (n.step_id == step_id) {
-            node = &n;
+    for (const auto *n : steps_) {
+        if (n->step_id == step_id) {
+            node = n;
             break;
         }
     }
@@ -436,7 +579,7 @@ void SopGraphCanvas::ShowNodeContextMenu(const wxPoint &screen_pos, const std::s
     }
     wxString cmd_label = wxString::FromUTF8("Execute");
     wxArtID cmd_art = wxART_EXECUTABLE_FILE;
-    if (step.is_gpt_get()) {
+    if (step.is_paste_get()) {
         cmd_label = wxString::FromUTF8("Get");
         cmd_art = wxART_GO_DOWN;
     } else if (step.is_codex()) {
@@ -456,14 +599,14 @@ void SopGraphCanvas::ShowNodeContextMenu(const wxPoint &screen_pos, const std::s
 }
 
 void SopGraphCanvas::MoveLocationToNode(int node_index) {
-    if (node_index < 0 || node_index >= static_cast<int>(nodes_.size()) || !move_to_fn_) {
+    if (node_index < 0 || node_index >= static_cast<int>(steps_.size()) || !move_to_fn_) {
         return;
     }
-    const SopGraphNode &node = nodes_[static_cast<size_t>(node_index)];
+    SopGraphNode &node = *steps_[static_cast<size_t>(node_index)];
     selected_step_id_ = node.step_id;
     tab_focus_node_ = node_index;
-    for (auto &n : nodes_) {
-        n.selected = n.step_id == selected_step_id_;
+    for (auto *n : steps_) {
+        n->selected = n->step_id == selected_step_id_;
     }
     if (node.on_active_path) {
         move_to_fn_(node.step_id, node.path_index);
@@ -482,26 +625,73 @@ void SopGraphCanvas::OnMouseDown(wxMouseEvent &evt) {
     }
 
     const wxPoint gpt = ScreenToGraph(evt.GetPosition());
+    const int join_hit = HitTestJoin(gpt);
+    if (join_hit >= 0) {
+        SelectJoin(join_hit);
+        if (design_mode_) {
+            drag_join_ = join_hit;
+            drag_grab_ = gpt - wxPoint(joins_[static_cast<size_t>(join_hit)]->pos.x, joins_[static_cast<size_t>(join_hit)]->pos.y);
+            if (pan_anim_timer_.IsRunning()) {
+                pan_anim_timer_.Stop();
+            }
+            CaptureMouse();
+            SetCursor(wxCursor(wxCURSOR_SIZING));
+        }
+        return;
+    }
     const int hit = HitTestNode(gpt);
     if (hit >= 0) {
-        const SopGraphNode &node = nodes_[static_cast<size_t>(hit)];
+        /* Copy before any handler — activate_branch → RefreshAll rebuilds nodes. */
+        const std::string step_id = steps_[static_cast<size_t>(hit)]->step_id;
+        const int seq = steps_[static_cast<size_t>(hit)]->seq;
+        const bool on_path = steps_[static_cast<size_t>(hit)]->on_active_path;
+        const wxPoint node_pos(steps_[static_cast<size_t>(hit)]->pos.x,
+                               steps_[static_cast<size_t>(hit)]->pos.y);
         const auto &def = engine_->definition();
-        const auto git = def.branch_groups.find(node.seq);
-        if (git != def.branch_groups.end() && git->second.step_ids.size() > 1 && branch_activate_fn_) {
-            const bool inactive = engine_->is_excluded(node.step_id) ||
-                                  (git->second.kind == SopBranchKind::Select && !node.on_active_path);
-            if (inactive) {
-                branch_activate_fn_(node.seq, node.step_id);
+        const auto git = def.branch_groups.find(seq);
+        if (!design_mode_ && git != def.branch_groups.end() && git->second.step_ids.size() > 1 &&
+            branch_activate_fn_) {
+            /* Select alternatives: clicking one makes it active and others inactive. */
+            if (git->second.kind == SopBranchKind::Select || engine_->is_excluded(step_id) || !on_path) {
+                branch_activate_fn_(seq, step_id);
+                /* RefreshAll already selected/previewed; node pointers are new. */
                 return;
             }
         }
-        selected_step_id_ = node.step_id;
+        selected_step_id_ = step_id;
+        selected_join_id_.clear();
         tab_focus_node_ = hit;
-        for (auto &n : nodes_) {
-            n.selected = n.step_id == selected_step_id_;
+        for (auto *n : steps_) {
+            n->selected = n->step_id == selected_step_id_;
+        }
+        for (auto *j : joins_) {
+            j->selected = false;
         }
         if (step_select_) {
-            step_select_(node.step_id);
+            step_select_(step_id);
+        }
+        if (design_mode_) {
+            /* Re-resolve hit after any incidental refresh. */
+            int drag_hit = HitTestNode(gpt);
+            if (drag_hit < 0) {
+                for (int i = 0; i < static_cast<int>(steps_.size()); i++) {
+                    if (steps_[static_cast<size_t>(i)]->step_id == step_id) {
+                        drag_hit = i;
+                        break;
+                    }
+                }
+            }
+            if (drag_hit >= 0) {
+                drag_node_ = drag_hit;
+                drag_grab_ = gpt - wxPoint(steps_[static_cast<size_t>(drag_hit)]->pos.x,
+                                          steps_[static_cast<size_t>(drag_hit)]->pos.y);
+                if (pan_anim_timer_.IsRunning()) {
+                    pan_anim_timer_.Stop();
+                }
+                CaptureMouse();
+                SetCursor(wxCursor(wxCURSOR_SIZING));
+            }
+            (void)node_pos;
         }
         Refresh(false);
         return;
@@ -515,7 +705,7 @@ void SopGraphCanvas::OnMouseDown(wxMouseEvent &evt) {
     pan_start_ = evt.GetPosition();
     pan_origin_ = pan_;
     CaptureMouse();
-    SetCursor(wxCursor(wxCURSOR_HAND));
+    SetCursor(design_mode_ ? wxCursor(wxCURSOR_SIZING) : wxCursor(wxCURSOR_HAND));
 }
 
 void SopGraphCanvas::OnMouseDClick(wxMouseEvent &evt) {
@@ -529,16 +719,46 @@ void SopGraphCanvas::OnMouseDClick(wxMouseEvent &evt) {
 }
 
 void SopGraphCanvas::OnMouseUp(wxMouseEvent &) {
+    if (drag_node_ >= 0 || drag_join_ >= 0) {
+        RememberDesignPositions();
+        drag_node_ = -1;
+        drag_join_ = -1;
+        if (HasCapture()) {
+            ReleaseMouse();
+        }
+        SetCursor(design_mode_ ? wxCursor(wxCURSOR_SIZING) : wxCursor(wxCURSOR_HAND));
+        return;
+    }
     if (panning_) {
         panning_ = false;
         if (HasCapture()) {
             ReleaseMouse();
         }
-        SetCursor(wxCursor(wxCURSOR_ARROW));
+        SetCursor(design_mode_ ? wxCursor(wxCURSOR_SIZING) : wxCursor(wxCURSOR_HAND));
     }
 }
 
 void SopGraphCanvas::OnMouseMove(wxMouseEvent &evt) {
+    if (drag_join_ >= 0 && drag_join_ < static_cast<int>(joins_.size())) {
+        const wxPoint gpt = ScreenToGraph(evt.GetPosition());
+        SopGraphJoin &join = *joins_[static_cast<size_t>(drag_join_)];
+        join.pos = sopgraph::GraphPoint(gpt.x - drag_grab_.x, gpt.y - drag_grab_.y);
+        RewireEdges();
+        UpdateGraphExtents();
+        Refresh(false);
+        return;
+    }
+    if (drag_node_ >= 0 && drag_node_ < static_cast<int>(steps_.size())) {
+        const wxPoint gpt = ScreenToGraph(evt.GetPosition());
+        SopGraphNode &node = *steps_[static_cast<size_t>(drag_node_)];
+        node.pos = sopgraph::GraphPoint(gpt.x - drag_grab_.x, gpt.y - drag_grab_.y);
+        design_pos_[node.step_id] = wxPoint(node.pos.x, node.pos.y);
+        model_.adjust_multi_parent_hubs();
+        RewireEdges();
+        UpdateGraphExtents();
+        Refresh(false);
+        return;
+    }
     if (panning_) {
         pan_ = pan_origin_ + (evt.GetPosition() - pan_start_);
         ClampPan();
@@ -546,7 +766,22 @@ void SopGraphCanvas::OnMouseMove(wxMouseEvent &evt) {
         return;
     }
     evt.SetEventObject(this);
-    UpdateHover(HitTestNode(ScreenToGraph(evt.GetPosition())));
+    const wxPoint gpt = ScreenToGraph(evt.GetPosition());
+    const int jhit = HitTestJoin(gpt);
+    if (jhit >= 0) {
+        UpdateHover(-1);
+        UpdateJoinHover(jhit);
+        SetCursor(design_mode_ ? wxCursor(wxCURSOR_SIZING) : wxCursor(wxCURSOR_HAND));
+        return;
+    }
+    UpdateJoinHover(-1);
+    const int hit = HitTestNode(gpt);
+    UpdateHover(hit);
+    if (design_mode_) {
+        SetCursor(wxCursor(wxCURSOR_SIZING)); /* four-arrow move */
+    } else {
+        SetCursor(wxCursor(wxCURSOR_HAND)); /* pointer in run mode */
+    }
 }
 
 void SopGraphCanvas::OnMouseEnter(wxMouseEvent &evt) {
@@ -563,18 +798,18 @@ void SopGraphCanvas::OnMouseLeave(wxMouseEvent &) {
 }
 
 void SopGraphCanvas::OnKeyDown(wxKeyEvent &evt) {
-    if (nodes_.empty()) {
+    if (steps_.empty()) {
         return;
     }
     if (evt.GetKeyCode() == WXK_TAB) {
         if (tab_focus_node_ < 0) {
             tab_focus_node_ = 0;
         } else {
-            tab_focus_node_ = (tab_focus_node_ + (evt.ShiftDown() ? -1 : 1) + static_cast<int>(nodes_.size())) %
-                              static_cast<int>(nodes_.size());
+            tab_focus_node_ = (tab_focus_node_ + (evt.ShiftDown() ? -1 : 1) + static_cast<int>(steps_.size())) %
+                              static_cast<int>(steps_.size());
         }
-        for (size_t i = 0; i < nodes_.size(); i++) {
-            nodes_[i].hovered = static_cast<int>(i) == tab_focus_node_;
+        for (size_t i = 0; i < steps_.size(); i++) {
+            steps_[i]->hovered = static_cast<int>(i) == tab_focus_node_;
         }
         Refresh(false);
         evt.Skip();
@@ -583,8 +818,8 @@ void SopGraphCanvas::OnKeyDown(wxKeyEvent &evt) {
     if (evt.GetKeyCode() == WXK_RETURN || evt.GetKeyCode() == WXK_NUMPAD_ENTER) {
         int idx = tab_focus_node_;
         if (idx < 0 && !selected_step_id_.empty()) {
-            for (size_t i = 0; i < nodes_.size(); i++) {
-                if (nodes_[i].step_id == selected_step_id_) {
+            for (size_t i = 0; i < steps_.size(); i++) {
+                if (steps_[i]->step_id == selected_step_id_) {
                     idx = static_cast<int>(i);
                     break;
                 }
@@ -600,26 +835,30 @@ void SopGraphCanvas::OnKeyDown(wxKeyEvent &evt) {
         int idx = tab_focus_node_ >= 0 ? tab_focus_node_ : HitTestNode(ScreenToGraph(ScreenToClient(wxGetMousePosition())));
         if (idx < 0 && !engine_->active_steps().empty()) {
             const std::string &cur = engine_->active_steps()[engine_->current_index()];
-            for (size_t i = 0; i < nodes_.size(); i++) {
-                if (nodes_[i].step_id == cur) {
+            for (size_t i = 0; i < steps_.size(); i++) {
+                if (steps_[i]->step_id == cur) {
                     idx = static_cast<int>(i);
                     break;
                 }
             }
         }
         if (idx >= 0) {
-            const SopGraphNode &node = nodes_[static_cast<size_t>(idx)];
+            SopGraphNode &node = *steps_[static_cast<size_t>(idx)];
             selected_step_id_ = node.step_id;
             tab_focus_node_ = idx;
-            for (auto &n : nodes_) {
-                n.selected = n.step_id == selected_step_id_;
-                n.hovered = false;
+            for (auto *n : steps_) {
+                n->selected = n->step_id == selected_step_id_;
+                n->hovered = false;
             }
             if (step_select_) {
                 step_select_(node.step_id);
             }
             Refresh(false);
         }
+        return;
+    }
+    if (design_mode_ && (evt.GetKeyCode() == WXK_DELETE || evt.GetKeyCode() == WXK_NUMPAD_DELETE)) {
+        ToggleSelectedPlaceholder();
         return;
     }
     evt.Skip();
@@ -635,7 +874,7 @@ void SopGraphCanvas::OnContextMenu(wxContextMenuEvent &evt) {
     }
     const int hit = HitTestNode(ScreenToGraph(client));
     if (hit >= 0) {
-        ShowNodeContextMenu(client, nodes_[static_cast<size_t>(hit)].step_id);
+        ShowNodeContextMenu(client, steps_[static_cast<size_t>(hit)]->step_id);
     } else {
         wxMenu menu;
         AppendMenuItem(&menu, ID_REDRAW, wxString::FromUTF8("Redraw"), wxART_REFRESH);
@@ -663,11 +902,11 @@ void SopGraphCanvas::OnCtxMoveHere(wxCommandEvent &) {
     if (context_step_id_.empty() || !move_to_fn_) {
         return;
     }
-    for (const auto &node : nodes_) {
-        if (node.step_id == context_step_id_ && node.on_active_path) {
-            move_to_fn_(node.step_id, node.path_index);
+    for (const auto *node : steps_) {
+        if (node->step_id == context_step_id_ && node->on_active_path) {
+            move_to_fn_(node->step_id, node->path_index);
             ReportStatus(wxString::Format(wxString::FromUTF8("Location set to %s."),
-                                          wxString::FromUTF8(node.step_id)));
+                                          wxString::FromUTF8(node->step_id)));
             return;
         }
     }

@@ -2,6 +2,7 @@
 #define ENGINE_ENGINE_HPP
 
 #include "model/model.hpp"
+#include "model/suite_schema.hpp"
 #include "engine/gpt_response.hpp"
 
 #include <atomic>
@@ -68,6 +69,16 @@ public:
     const std::map<int, std::string> &active_branches() const { return active_branches_; }
     const std::map<std::string, bool> &excluded_steps() const { return excluded_steps_; }
 
+    const SopSuiteSchema &suite_schema() const { return schema_; }
+    const SopConfigState &suite_config() const { return config_; }
+    void set_suite_enum(const std::string &name, const std::string &value);
+    void set_suite_bit(const std::string &name, bool on);
+    void reset_suite_config_defaults();
+    /* Replace config (e.g. from sop/status); no notify. */
+    void replace_suite_config(const SopConfigState &cfg);
+    /* Re-apply Require-* vs current config → exclusions / active branches. */
+    void apply_suite_config();
+
     SopStep *step_at(size_t index);
     const SopStep *step_at(size_t index) const;
     size_t current_index() const { return current_index_; }
@@ -116,6 +127,8 @@ public:
 private:
     SopRuntimeOptions opts_;
     SopDefinition def_;
+    SopSuiteSchema schema_;
+    SopConfigState config_;
     std::map<int, std::string> active_branches_;
     std::map<std::string, bool> excluded_steps_;
     std::vector<std::string> active_steps_;

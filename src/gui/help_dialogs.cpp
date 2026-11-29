@@ -105,14 +105,18 @@ void show_shortcuts_dialog(wxWindow *parent) {
                     {"Win+Shift+F11", "Global Back (system-wide; notifies)"},
                     {"Enter", "Set location to selected / focused graph node"},
                     {"Double-click", "Set location to clicked graph node"},
-                    {"Node badge V", "Variant step (has pre-run <select>/<optional> inputs)"},
+                    {"Node badge V", "Variant step (has pre-run <select>/<optional>/<input>)"},
                     {"Node badge △", "Plain fixed step (no input variables)"}}),
                0, wxEXPAND | wxALL, 12);
     inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
     inner->Add(MakeShortcutSection(
                    scroll, wxString::FromUTF8("View"),
                    {{"F2", "Toggle Graph"},
-                    {"Ctrl+L", "Toggle Loggings"},
+                    {"Ctrl+;", "Toggle Loggings (right pane)"},
+                    {"Ctrl+L", "Toggle Design mode"},
+                    {"Del (Design)", "Hide step as placeholder join (child-chain → con-join)"},
+                    {"Options group", "Same-seq a/z… variants share merge ports (not per-option edges)"},
+                    {"Reveal all hidden", "View menu — restore all Del-hidden steps"},
                     {"Alt+letter", "Open menu (File, Procedure, View, Help)"},
                     {"Wheel", "Pan graph up / down"},
                     {"Ctrl+Wheel", "Zoom graph in / out"}}),

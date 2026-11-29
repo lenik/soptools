@@ -52,8 +52,9 @@ wxRect MainFrame::ContentAreaRect() const {
     int bottom = ch;
 
     if (toolbar_ && toolbar_->IsShown()) {
-        const wxRect tb = toolbar_->GetRect();
-        top = std::max(0, tb.GetBottom() + 1);
+        /* Prefer height over GetBottom() — the latter can drift after pane
+         * show/hide cycles and leave a growing gap above the graph. */
+        top = std::max(0, toolbar_->GetSize().GetHeight());
     }
 
     if (wxStatusBar *sb = GetStatusBar()) {
@@ -99,23 +100,28 @@ void MainFrame::RelayoutMainPanes() {
     if (main_pane_) {
         main_pane_->Layout();
     }
+    if (detail_pane_) {
+        detail_pane_->Layout();
+    }
+    if (work_splitter_) {
+        work_splitter_->Layout();
+        work_splitter_->UpdateSize();
+    }
     if (splitter_) {
         splitter_->Layout();
         splitter_->UpdateSize();
         if (splitter_->IsSplit()) {
             const int client_h = splitter_->GetClientSize().y;
             const int min_pane = splitter_->GetMinimumPaneSize();
-            int sash = splitter_->GetSashPosition();
             const int max_sash = std::max(min_pane, client_h - min_pane - 4);
-            if (sash < min_pane) {
-                sash = min_pane;
-            }
-            if (sash > max_sash) {
-                sash = max_sash;
-            }
+            /* Sash stays at the user value (gravity 0). Only clamp when illegal;
+             * never rewrite graph_split_sash_ from layout. */
+            int sash = graph_split_sash_ > 0 ? graph_split_sash_ : splitter_->GetSashPosition();
+            sash = std::clamp(sash, min_pane, max_sash);
             if (sash != splitter_->GetSashPosition()) {
-                graph_split_sash_ = sash;
+                ignore_graph_sash_event_ = true;
                 splitter_->SetSashPosition(sash);
+                ignore_graph_sash_event_ = false;
             }
         }
     }
@@ -190,32 +196,41 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
         engine_->options().project_dir);
     auto selects = parse_selects(step.body);
     auto optionals = parse_optionals(step.body);
-    if (selects.empty() && optionals.empty()) {
+    auto inputs = parse_inputs(step.body);
+    if (selects.empty() && optionals.empty() && inputs.empty()) {
         *resolved_body = expand_response_token(step.body, prior);
         return true;
     }
 
     /* Document order: ask in start-offset order. */
+    enum class AskKind { Select, Optional, Input };
     struct Ask {
-        bool is_select = false;
+        AskKind kind = AskKind::Select;
         size_t index = 0;
         size_t start = 0;
     };
     std::vector<Ask> asks;
     for (size_t i = 0; i < selects.size(); i++) {
-        asks.push_back(Ask{true, i, selects[i].start});
+        asks.push_back(Ask{AskKind::Select, i, selects[i].start});
     }
     for (size_t i = 0; i < optionals.size(); i++) {
-        asks.push_back(Ask{false, i, optionals[i].start});
+        asks.push_back(Ask{AskKind::Optional, i, optionals[i].start});
+    }
+    for (size_t i = 0; i < inputs.size(); i++) {
+        asks.push_back(Ask{AskKind::Input, i, inputs[i].start});
     }
     std::sort(asks.begin(), asks.end(),
               [](const Ask &a, const Ask &b) { return a.start < b.start; });
 
     std::vector<int> select_answers(selects.size(), 0);
     std::vector<bool> optional_include(optionals.size(), false);
+    std::vector<std::string> input_values(inputs.size());
+    for (size_t i = 0; i < inputs.size(); i++) {
+        input_values[i] = inputs[i].body;
+    }
 
     if (QuietBatchActive()) {
-        /* Quiet defaults: first select option; skip optionals. */
+        /* Quiet defaults: first select; skip optionals; input inner default. */
         for (size_t i = 0; i < selects.size(); i++) {
             select_answers[i] = 0;
         }
@@ -223,13 +238,14 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
             optional_include[i] = false;
         }
         *resolved_body = apply_step_interactions(step.body, selects, select_answers, optionals,
-                                                 optional_include, prior);
-        append_log(1, "batch: step interactions used defaults (first select / skip optional)");
+                                                 optional_include, inputs, input_values, prior);
+        append_log(1, "batch: step interactions used defaults (first select / skip optional / "
+                      "input default)");
         return true;
     }
 
     for (const Ask &ask : asks) {
-        if (ask.is_select) {
+        if (ask.kind == AskKind::Select) {
             const auto &sel = selects[ask.index];
             wxArrayString choices;
             for (const auto &opt : sel.options) {
@@ -249,7 +265,7 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
                 return false;
             }
             select_answers[ask.index] = dlg.GetSelection();
-        } else {
+        } else if (ask.kind == AskKind::Optional) {
             const auto &opt = optionals[ask.index];
             const wxString preview = wxString::FromUTF8(
                 opt.body.size() > 400 ? opt.body.substr(0, 397) + "..." : opt.body);
@@ -261,17 +277,39 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
                 return false;
             }
             optional_include[ask.index] = (rc == wxYES);
+        } else {
+            const auto &inp = inputs[ask.index];
+            wxDialog dlg(this, wxID_ANY, wxString::FromUTF8(inp.title), wxDefaultPosition,
+                         wxSize(560, 360), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+            auto *root = new wxBoxSizer(wxVERTICAL);
+            root->Add(new wxStaticText(&dlg, wxID_ANY, wxString::FromUTF8(inp.title)), 0,
+                      wxALL | wxEXPAND, 8);
+            auto *text = new wxTextCtrl(
+                &dlg, wxID_ANY, wxString::FromUTF8(expand_response_token(inp.body, prior)),
+                wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_RICH2);
+            root->Add(text, 1, wxLEFT | wxRIGHT | wxEXPAND, 8);
+            auto *btns = dlg.CreateButtonSizer(wxOK | wxCANCEL);
+            if (btns) {
+                root->Add(btns, 0, wxALL | wxEXPAND, 8);
+            }
+            dlg.SetSizer(root);
+            centre_on_same_display(&dlg, this);
+            if (dlg.ShowModal() != wxID_OK) {
+                return false;
+            }
+            input_values[ask.index] = text->GetValue().ToUTF8().data();
         }
     }
 
     *resolved_body = apply_step_interactions(step.body, selects, select_answers, optionals,
-                                             optional_include, prior);
+                                             optional_include, inputs, input_values, prior);
     return true;
 }
 
 bool MainFrame::RunAgentFlowBatch(const SopStep &step, const std::string &prompt) {
     const std::string step_id = sop_step_id(step);
-    const bool is_chat = step.is_chat_get() || step.role == SopRole::Chat;
+    const bool is_paste = step.is_paste_get() || step.role == SopRole::Chat ||
+                          step.role == SopRole::Figm;
     const bool is_code = step.is_code();
 
     if (is_code) {
@@ -295,13 +333,16 @@ bool MainFrame::RunAgentFlowBatch(const SopStep &step, const std::string &prompt
         return true;
     }
 
-    if (is_chat) {
+    if (is_paste) {
+        const wxString paste_label =
+            step.role == SopRole::Figm ? wxString::FromUTF8("sopwin — Figm")
+                                       : wxString::FromUTF8("sopwin — Chat");
         ensure_sop_incoming_dir(nullptr);
         auto consumed = try_consume_sop_incoming(engine_->options().project_dir, step);
         if (consumed.ready) {
             if (!consumed.ok && consumed.response_text.empty() && consumed.append_count == 0) {
                 SetStatusBarMessage(wxString::FromUTF8(consumed.message), true);
-                NotifyUser(wxString::FromUTF8("sopwin — Chat"), wxString::FromUTF8(consumed.message));
+                NotifyUser(paste_label, wxString::FromUTF8(consumed.message));
                 return false;
             }
             std::vector<SopGptAttachment> empty;
@@ -312,13 +353,13 @@ bool MainFrame::RunAgentFlowBatch(const SopStep &step, const std::string &prompt
                 engine_->mark_complete(step_id, true);
                 const wxString msg = wxString::FromUTF8(consumed.message);
                 SetStatusBarMessage(msg, true);
-                NotifyUser(wxString::FromUTF8("sopwin — Chat"), msg);
+                NotifyUser(paste_label, msg);
                 append_log(1, consumed.message);
                 return true;
             }
             if (!saved.ok) {
                 SetStatusBarMessage(wxString::FromUTF8(saved.message), true);
-                NotifyUser(wxString::FromUTF8("sopwin — Chat"), wxString::FromUTF8(saved.message));
+                NotifyUser(paste_label, wxString::FromUTF8(saved.message));
                 append_log(0, saved.message);
                 return false;
             }
@@ -326,15 +367,14 @@ bool MainFrame::RunAgentFlowBatch(const SopStep &step, const std::string &prompt
             append_log(applied.ok ? 1 : 0, applied.message);
             const wxString msg = wxString::FromUTF8(applied.message);
             SetStatusBarMessage(msg, true);
-            NotifyUser(wxString::FromUTF8("sopwin — Chat"), msg);
+            NotifyUser(paste_label, msg);
             /* No select/render dialog in batch mode. */
             return applied.ok;
         }
 
         if (!copy_text_to_clipboard(wxString::FromUTF8(prompt))) {
             SetStatusBarMessage(wxString::FromUTF8("Failed to copy prompt to clipboard."), true);
-            NotifyUser(wxString::FromUTF8("sopwin — Chat"),
-                       wxString::FromUTF8("Batch Chat: failed to copy prompt."));
+            NotifyUser(paste_label, wxString::FromUTF8("Batch: failed to copy prompt."));
             return false;
         }
         size_t lines = 0;
@@ -342,12 +382,12 @@ bool MainFrame::RunAgentFlowBatch(const SopStep &step, const std::string &prompt
         count_text_stats(wxString::FromUTF8(prompt), lines, chars);
         const wxString msg = wxString::Format(
             wxString::FromUTF8(
-                "Chat prompt copied (%zu lines, %zu chars). Drop response / Append-To files "
+                "Prompt copied (%zu lines, %zu chars). Drop response / Append-To files "
                 "into /tmp/incoming, then Make again."),
             lines, chars);
         SetStatusBarMessage(msg, true);
-        NotifyUser(wxString::FromUTF8("sopwin — Chat"), msg);
-        append_log(1, "batch chat: prompt copied; waiting for /tmp/incoming");
+        NotifyUser(paste_label, msg);
+        append_log(1, "batch paste: prompt copied; waiting for /tmp/incoming");
         return true; /* stay incomplete until incoming files appear */
     }
 
@@ -366,7 +406,9 @@ bool MainFrame::RunAgentFlow(const SopStep &step) {
         return false;
     }
 
-    if (QuietBatchActive() && (step.is_chat_get() || step.is_code() || step.role == SopRole::Chat)) {
+    if (QuietBatchActive() &&
+        (step.is_paste_get() || step.is_code() || step.role == SopRole::Chat ||
+         step.role == SopRole::Figm)) {
         return RunAgentFlowBatch(step, prompt);
     }
 
@@ -386,19 +428,20 @@ bool MainFrame::RunAgentFlow(const SopStep &step) {
     const std::string project_dir = engine_->options().project_dir;
     const std::string sop_dir = engine_->options().sop_dir;
     const int loglevel = engine_->options().verbose;
-    const bool is_chat = step.is_chat_get() || step.role == SopRole::Chat;
+    const bool is_paste = step.is_paste_get() || step.role == SopRole::Chat ||
+                          step.role == SopRole::Figm;
     const bool is_code = step.is_code();
     const SopInteraction interaction = step.interaction;
     SopStep step_copy = step;
     const std::string parent_display = encode_display_geometry(this);
     setenv("SOP_PARENT_DISPLAY", parent_display.c_str(), 1);
 
-    std::thread([this, step_id, cmdline, prompt, project_dir, sop_dir, loglevel, is_chat, is_code,
+    std::thread([this, step_id, cmdline, prompt, project_dir, sop_dir, loglevel, is_paste, is_code,
                  interaction, step_copy]() {
         std::string agent_log;
         auto result = run_agent_blocking(project_dir, sop_dir, step_copy, cmdline, prompt, loglevel,
                                          nullptr, nullptr, &agent_log);
-        CallAfter([this, step_id, result, agent_log, is_chat, is_code, interaction, step_copy]() {
+        CallAfter([this, step_id, result, agent_log, is_paste, is_code, interaction, step_copy]() {
             if (!agent_log.empty()) {
                 append_log(2, agent_log);
             }
@@ -410,7 +453,7 @@ bool MainFrame::RunAgentFlow(const SopStep &step) {
                 RefreshAll();
                 return;
             }
-            if (is_chat) {
+            if (is_paste) {
                 std::vector<SopGptAttachment> empty;
                 auto saved =
                     save_gpt_response(engine_->options().project_dir, step_copy, result.response_text, empty);
@@ -446,7 +489,7 @@ bool MainFrame::RunAgentFlow(const SopStep &step) {
 
 bool MainFrame::MaybeOpenChatAgentForCurrent() {
     const SopStep *step = engine_->step_at(engine_->current_index());
-    if (!step || !step->is_chat_get()) {
+    if (!step || !step->is_paste_get()) {
         return false;
     }
     const std::string sid = engine_->current_step_id();
@@ -491,7 +534,7 @@ void MainFrame::RunStepAction(const std::string &step_id, bool force) {
         return;
     }
     const SopStep &step = engine_->definition().steps.at(step_id);
-    if (step.is_chat_get() || step.is_code() || step.is_prompt_copy()) {
+    if (step.is_paste_get() || step.is_code() || step.is_prompt_copy()) {
         RunAgentFlow(step);
         RefreshAll();
         return;
@@ -523,7 +566,7 @@ void MainFrame::DoCopy() {
     if (!step) {
         return;
     }
-    if (step->is_chat_get() || step->is_code()) {
+    if (step->is_paste_get() || step->is_code()) {
         RunAgentFlow(*step);
         RefreshAll();
         return;
@@ -611,7 +654,66 @@ void MainFrame::PreviewStep(const std::string &step_id) {
     Layout();
 }
 
+void MainFrame::PreviewJoin(const SopGraphJoin &join) {
+    preview_mode_ = true;
+    preview_step_id_.clear();
+
+    wxString kind;
+    switch (join.join_kind) {
+    case SopJoinKind::MultiParent:
+        kind = wxString::FromUTF8("Multi-parent join");
+        break;
+    case SopJoinKind::Placeholder:
+        kind = wxString::FromUTF8("Placeholder join");
+        break;
+    case SopJoinKind::ShareReduced:
+        kind = wxString::FromUTF8("Share-reduced join");
+        break;
+    case SopJoinKind::ConJoin:
+        kind = wxString::FromUTF8("Con-join");
+        break;
+    }
+
+    wxString id_list;
+    if (!join.member_ids.empty()) {
+        for (size_t i = 0; i < join.member_ids.size(); i++) {
+            if (i) {
+                id_list += ", ";
+            }
+            id_list += wxString::FromUTF8(join.member_ids[i]);
+        }
+    } else {
+        id_list = wxString::FromUTF8(join.id);
+    }
+
+    role_icon_->SetBitmap(wxArtProvider::GetBitmap(wxART_INFORMATION, wxART_BUTTON, wxSize(28, 28)));
+    role_label_->SetLabel(wxString::Format(wxString::FromUTF8("%s  ·  joining node"), kind));
+    title_label_->SetLabel(id_list);
+    desc_label_->SetLabel(wxString::FromUTF8("id: list of actual nodes"));
+    status_label_->SetLabel(kind);
+    status_label_->SetForegroundColour(ios_muted());
+
+    wxString body;
+    body += wxString::FromUTF8("id:\n");
+    body += id_list;
+    body += wxString::FromUTF8("\n\ncontent:\n");
+    if (!join.title_text.empty()) {
+        body += join.title_text;
+    } else {
+        body += wxString::FromUTF8("(no titles)");
+    }
+    body_view_->SetValue(body);
+    Layout();
+}
+
 void MainFrame::RefreshStepView() {
+    /* Keep graph-click preview across engine notify → RefreshAll (otherwise
+     * content flashes back to the run location, e.g. 001a). */
+    if (preview_mode_ && !preview_step_id_.empty()) {
+        const std::string keep = preview_step_id_;
+        PreviewStep(keep);
+        return;
+    }
     preview_mode_ = false;
     preview_step_id_.clear();
     const SopStep *step = engine_->step_at(engine_->current_index());
@@ -654,10 +756,12 @@ void MainFrame::RefreshActionTool() {
     wxString help = wxString::FromUTF8("Run this step and stay here (Ctrl+Enter)");
     wxString menu_label = wxString::FromUTF8("&Execute\tCtrl-Enter");
 
-    if (step && step->is_gpt_get()) {
+    if (step && step->is_paste_get()) {
         label = wxString::FromUTF8("Get");
         art = wxART_GO_DOWN;
-        help = wxString::FromUTF8("Copy prompt and open Paste Response (Ctrl+Enter)");
+        help = step->is_figm_get()
+                   ? wxString::FromUTF8("Copy prompt for Figma Make (Ctrl+Enter)")
+                   : wxString::FromUTF8("Copy prompt and open Paste Response (Ctrl+Enter)");
         menu_label = wxString::FromUTF8("&Get\tCtrl-Enter");
     } else if (step && step->is_codex()) {
         label = wxString::FromUTF8("Code");

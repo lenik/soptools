@@ -1,5 +1,40 @@
 soptools (1.3.1) unstable; urgency=medium
 
+  * sopwin: suite schema.json — Require-Any/None/<enum> enablement; Config
+    menu (enums, bits, Reset); edges gray when either endpoint grayed;
+    persist config.* in sop/status. WorldMan 2.4.0 use-figma Require-*.
+  * sopwin graph: option click keeps preview (engine notify no longer jumps
+    content to run location); FanIn entry arrows on each option; shared bus
+    dashed gray when all children inactive.
+  * sopwin graph: fix option-click use-after-free (RefreshAll rebuilt nodes);
+    row Y from actual row bbox (any # of options); parent→fork Z-wrap is
+    5-fold from parent right onto a shared left bus entry.
+  * sopwin graph: Z-wrap only when target is below+left (prefer vertical
+    otherwise); same-parent bus forks share a left entry then split; bus
+    always exits parent right.
+  * sopwin graph: pan clamp uses content bbox (nodes dragged above/left stay
+    reachable); no auto-shift while dragging left; hide all options in a group
+    → one placeholder; drop unused EdgeRole.
+  * sopwin graph: options group (same-seq a/z) uses merge enter/fan/exit only —
+    no duplicate 090→100 edges; hide(option) stays Placeholder (does not
+    con-join the following multi-parent hub); row-first pixel wrap + resize
+    reflow; design mode move cursor / run mode pointer; selection lights
+    related edges.
+  * sopwin graph: extract wx-free GraphModel (GraphNode/StepNode/JoinNode/
+    GraphEdge/Router) with unit tests; canvas layout/paint only; deterministic
+    reduce + single merge-exit edge policy (fixes 100a/100z ghosts, Del
+    side-effect edge loss); hub stack+gaps; Z-wrap left entry; con-join.
+  * sopwin graph: View → Design mode (off by default) — drag nodes; edges
+    re-route via L/R/T/B ports; Z-wrap enters left-center with a leading stub;
+    column wrap uses a smaller fit margin so rows fill the viewport.
+  * sopwin: step `parent:` short-ids; multi-parent → reusable join hubs
+    (only hubs keep multi-parent; hub parents vertical); WorldMan 2.3.0 —
+    layout `004`, Codex create `007z` under `web/`.
+  * sopwin: role `figm` (Figma Make paste agent); free-text `<input title>`
+    step interactions; WorldMan 2.2.0 — `001a` figm / `001z` Codex with
+    Web creation prompt; `010z` → `organize_codex_web`.
+  * WorldMan 2.1.0: `001` product brief + scoop allow/deny; `005` renamed
+    `ensure_layout`; roles-not-paths / no SPA mandate; `040a` generic mocks.
   * WorldMan 2.0.0: layout step `000`→`005` (shared); native `001` authoring
     standards; `010a` Figma vs `010z` native organize.
   * sopdlg: rename from copydlg; Save-As / Parse / Append-To; file drop

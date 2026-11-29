@@ -7,15 +7,16 @@ tracks branch choices and progress in a wxWidgets GUI (`sopwin`) or a console
 session.
 
 The default SOP suite builds a **WorldMan** module (web + backend + optional
-mobile) from Figma Make **or** a native agent-built web (shared layout `005`;
-`010` variants). Localized branches ship for English (`default`), Simplified
-Chinese (`zh_CN`), and Japanese (`ja`).
+mobile) from Figma Make **or** Codex (`001a` / `004` / `007z`; `010` variants).
+Localized branches ship for English (`default`),
+Simplified Chinese (`zh_CN`), and Japanese (`ja`).
 
 ## Features
 
 - **SOP suites** — ordered Markdown / shell / chat steps under
   `suite/<name>/<branch>/` with branching (`a` / `z`) and roles
-  (`shell`, `chat`, `code`) — legacy `gpt` / `codex` slugs still parse
+  (`shell`, `chat`, `code`, `figm`) — legacy `gpt` / `codex` / `figma` slugs
+  still parse
 - **GUI (`sopwin`)** — workflow graph, step preview, Use… / Open… / Make /
   Execute·Get·Code / Run / Pause / Stop / Exit, detachable graph & log panes,
   status bar feedback
@@ -28,7 +29,9 @@ Chinese (`zh_CN`), and Japanese (`ja`).
   Append-To (drop-match merge), multi-part parse, optional post-save select
   render
 - **Markdown interactions** — `\response` (nearest prior chat output),
-  `<select>` option dialogs, and `<optional>` include/skip before a step runs
+  `<select>` option dialogs, `<optional>` include/skip, and `<input>` free-text
+  before a step runs; YAML/`# parent:` short-ids (multi-parent → reusable join
+  hub; only hubs keep multiple parents)
 - **Shell steps** — run with project cwd, enriched `PATH`, progress FIFO for the
   gauge
 - **Persistence** — workflow location and exclusions under project `sop/status`
@@ -162,13 +165,13 @@ current suite (reloads steps; project config is keyed as
 <seq><variant>.<_padded_role>.<title>.(md|sh|get)
 ```
 
-Examples: `005a._shell.refactor_figma.sh`, `020a.__chat.create_prd.get`,
+Examples: `004a._shell.ensure_layout.sh`, `020a.__chat.create_prd.get`,
 `060a.__code.implement_backend.md`.
 
 - **seq** — three-digit order key shared by branch alternatives
 - **variant** — `a` default, `z` optional alternative
 - **role** — leading underscores are padding; effective role is `shell` / `chat` /
-  `code` (aliases: `gpt`, `codex`)
+  `code` / `figm` (aliases: `gpt`, `codex`, `figma`)
 
 See each branch’s `README.md` under `suite/worldman/{default,zh_CN,ja}/` for
 WorldMan architecture, chat `.get` headers (`Save-As`, `Parse`, `Append-To`,

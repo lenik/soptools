@@ -1,12 +1,13 @@
 #ifndef GUI_GRAPH_STYLE_HPP
 #define GUI_GRAPH_STYLE_HPP
 
+#include "graph/graph_node.hpp"
 #include "model/model.hpp"
 
 #include <wx/colour.h>
 #include <wx/gdicmn.h>
 
-struct SopGraphNode;
+using SopGraphNode = sopgraph::StepNode;
 
 struct SopGraphNodeStyle {
     wxColour fill;

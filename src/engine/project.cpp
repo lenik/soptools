@@ -97,6 +97,29 @@ bool apply_config_to_engine(SopEngine &engine, const std::map<std::string, std::
         return false;
     };
 
+    /* Suite schema config (config.<enum|bit>=…). Applied before step states. */
+    {
+        SopConfigState cfg = engine.suite_config();
+        for (const auto &kv : values) {
+            static const std::string prefix = "config.";
+            if (kv.first.rfind(prefix, 0) != 0) {
+                continue;
+            }
+            const std::string name = kv.first.substr(prefix.size());
+            if (engine.suite_schema().enums.count(name)) {
+                cfg.enums[name] = kv.second;
+            } else {
+                for (const std::string &bit : engine.suite_schema().bits) {
+                    if (bit == name) {
+                        cfg.bits[name] = (kv.second == "true" || kv.second == "1" || kv.second == "yes");
+                        break;
+                    }
+                }
+            }
+        }
+        engine.replace_suite_config(cfg);
+    }
+
     for (const auto &kv : values) {
         std::string step_id;
         if (!parse_state_key(kv.first, step_id)) {
@@ -209,6 +232,13 @@ bool save_project_config(const SopEngine &engine, std::string *error) {
         if (step) {
             out << "title=" << step->display_title() << '\n';
         }
+    }
+
+    for (const auto &kv : engine.suite_config().enums) {
+        out << "config." << kv.first << "=" << kv.second << '\n';
+    }
+    for (const auto &kv : engine.suite_config().bits) {
+        out << "config." << kv.first << "=" << (kv.second ? "true" : "false") << '\n';
     }
 
     for (const auto &kv : engine.definition().steps) {

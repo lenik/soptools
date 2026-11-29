@@ -2,43 +2,24 @@
 #define GUI_GRAPH_CANVAS_HPP
 
 #include "engine/engine.hpp"
+#include "graph/graph_model.hpp"
 
 #include <wx/panel.h>
 #include <wx/timer.h>
 #include <functional>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 class wxGraphicsContext;
 class wxMenu;
 
-struct SopGraphNode {
-    std::string step_id;
-    int seq = 0;
-    int wrap_row = 0;
-    int wrap_col = 0;
-    wxPoint pos;
-    wxSize size{96, 44};
-    bool included = true;
-    bool on_active_path = false;
-    bool started = false;
-    bool is_current = false;
-    bool selected = false;
-    bool hovered = false;
-    size_t path_index = 0;
-    wxString title_text;
-    bool show_check = false;
-    bool show_error = false;
-    /* Pre-run <select>/<optional> → variant (V); else plain fixed (hollow △). */
-    bool has_input_variables = false;
-};
-
-struct SopGraphEdge {
-    std::vector<wxPoint> points;
-    bool on_active_path = false;
-    bool is_fork = false;
-    bool show_arrow = false;
-};
+/* Compatibility aliases for paint/style. */
+using SopGraphNode = sopgraph::StepNode;
+using SopGraphJoin = sopgraph::JoinNode;
+using SopGraphEdge = sopgraph::GraphEdge;
+using SopJoinKind = sopgraph::JoinKind;
 
 class SopGraphCanvas : public wxPanel {
 public:
@@ -46,6 +27,7 @@ public:
     using StepMoveFn = std::function<void(const std::string &step_id, size_t path_index)>;
     using StepActionFn = std::function<void(const std::string &step_id)>;
     using BranchActivateFn = std::function<void(int seq, const std::string &step_id)>;
+    using JoinSelectFn = std::function<void(const SopGraphJoin &join)>;
     using StatusFn = std::function<void(const wxString &message)>;
 
     SopGraphCanvas(wxWindow *parent, SopEngine *engine);
@@ -58,11 +40,16 @@ public:
     void ScrollToStepId(const std::string &step_id, bool animated = true);
     bool IsNodeInViewport(const SopGraphNode &node) const;
     void SetSelectedStep(const std::string &step_id);
+    void SetDesignMode(bool enabled);
+    bool IsDesignMode() const { return design_mode_; }
+    void RevealAllHidden();
+    bool HasHiddenSteps() const { return !hidden_step_ids_.empty(); }
     void SetStepSelectHandler(StepSelectFn fn) { step_select_ = std::move(fn); }
     void SetMoveToHandler(StepMoveFn fn) { move_to_fn_ = std::move(fn); }
     void SetExecuteHandler(StepActionFn fn) { execute_fn_ = std::move(fn); }
     void SetExcludeHandler(std::function<void(const std::string &, bool)> fn) { exclude_fn_ = std::move(fn); }
     void SetBranchActivateHandler(BranchActivateFn fn) { branch_activate_fn_ = std::move(fn); }
+    void SetJoinSelectHandler(JoinSelectFn fn) { join_select_ = std::move(fn); }
     void SetStatusHandler(StatusFn fn) { status_fn_ = std::move(fn); }
 
 private:
@@ -74,9 +61,14 @@ private:
     static constexpr int ID_CTX_MOVE_HERE = wxID_HIGHEST + 53;
 
     SopEngine *engine_;
-    std::vector<SopGraphNode> nodes_;
-    std::vector<SopGraphEdge> edges_;
+    sopgraph::GraphModel model_;
+    /* Index caches into model_ (steps in layout order; joins). */
+    std::vector<SopGraphNode *> steps_;
+    std::vector<SopGraphJoin *> joins_;
+
     wxSize graph_size_{800, 160};
+    /* Content bbox origin in graph space (may be < 0 after design drag). */
+    wxPoint content_min_{0, 0};
     double zoom_ = 1.0;
     double default_zoom_ = 1.0;
     wxPoint pan_{0, 0};
@@ -86,14 +78,23 @@ private:
     wxPoint pan_origin_;
     int cols_per_row_ = 6;
     int hover_node_ = -1;
+    int hover_join_ = -1;
     int tab_focus_node_ = -1;
+    int drag_node_ = -1;
+    int drag_join_ = -1;
+    wxPoint drag_grab_{0, 0};
+    bool design_mode_ = false;
+    std::map<std::string, wxPoint> design_pos_;
+    std::set<std::string> hidden_step_ids_;
     std::string selected_step_id_;
+    std::string selected_join_id_;
     std::string context_step_id_;
     StepSelectFn step_select_;
     StepMoveFn move_to_fn_;
     StepActionFn execute_fn_;
     std::function<void(const std::string &, bool)> exclude_fn_;
     BranchActivateFn branch_activate_fn_;
+    JoinSelectFn join_select_;
     StatusFn status_fn_;
     wxTimer pan_anim_timer_;
     wxPoint pan_anim_start_{0, 0};
@@ -103,6 +104,14 @@ private:
     static constexpr int kPanAnimSteps = 16;
 
     void LayoutGraph();
+    void FinalizeGraphTopology();
+    void RefreshNodeCaches();
+    void RewireEdges();
+    void ApplyDesignPositions();
+    void RememberDesignPositions();
+    void ToggleSelectedPlaceholder();
+    void SelectJoin(int join_index);
+    wxString JoinKindLabel(SopJoinKind kind) const;
     void CenterPan();
     wxPoint PanToShowNode(const SopGraphNode &node, bool center_in_view = false) const;
     wxPoint PanToShowNodes(const std::vector<const SopGraphNode *> &nodes, wxPoint pan) const;
@@ -118,13 +127,16 @@ private:
     void FinishPanAnimation();
     void ReportStatus(const wxString &message);
     int LayoutColumnsPerRow() const;
-    std::vector<wxPoint> RouteEdge(const wxPoint &from, const wxPoint &to, int from_row, int to_row,
-                                   bool is_fork) const;
+    int MaxColumnsThatFit() const;
     wxPoint ScreenToGraph(const wxPoint &screen) const;
     int HitTestNode(const wxPoint &graph_pt) const;
+    int HitTestJoin(const wxPoint &graph_pt) const;
     void ShowNodeContextMenu(const wxPoint &screen_pos, const std::string &step_id);
     wxRect NodeScreenRect(const SopGraphNode &node) const;
+    wxRect JoinScreenRect(const SopGraphJoin &join) const;
     void UpdateHover(int node_index);
+    void UpdateJoinHover(int join_index);
+    void UpdateGraphExtents();
 
     void OnPaint(wxPaintEvent &);
     void OnSize(wxSizeEvent &);
@@ -143,11 +155,11 @@ private:
     void OnCtxMoveHere(wxCommandEvent &);
     void OnPanAnimTimer(wxTimerEvent &);
     void DrawNode(wxGraphicsContext *gc, const SopGraphNode &node);
+    void DrawJoin(wxGraphicsContext *gc, const SopGraphJoin &join) const;
     void DrawEdge(wxGraphicsContext *gc, const SopGraphEdge &edge) const;
     void RelayoutIfNeeded();
     int LayoutColumnsKey() const;
     void ClampPan();
-    /* Move workflow location to node (Enter / double-click / context menu). */
     void MoveLocationToNode(int node_index);
 };
 

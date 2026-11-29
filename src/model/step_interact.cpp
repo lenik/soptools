@@ -132,8 +132,44 @@ std::vector<SopOptionalSpec> parse_optionals(const std::string &body) {
     return out;
 }
 
+std::vector<SopInputSpec> parse_inputs(const std::string &body) {
+    std::vector<SopInputSpec> out;
+    size_t pos = 0;
+    while (pos < body.size()) {
+        const size_t open = body.find("<input", pos);
+        if (open == std::string::npos) {
+            break;
+        }
+        /* Avoid matching unrelated tags that start with <input… */
+        if (open + 6 < body.size()) {
+            const char next = body[open + 6];
+            if (next != '>' && next != ' ' && next != '\t' && next != '\n' && next != '\r') {
+                pos = open + 6;
+                continue;
+            }
+        }
+        const size_t open_end = body.find('>', open);
+        if (open_end == std::string::npos) {
+            break;
+        }
+        const size_t close = body.find("</input>", open_end);
+        if (close == std::string::npos) {
+            break;
+        }
+        SopInputSpec spec;
+        spec.start = open;
+        spec.end = close + 8;
+        spec.title = parse_title_attr(body.substr(open, open_end - open + 1), "Input");
+        spec.body = trim_copy(body.substr(open_end + 1, close - (open_end + 1)));
+        out.push_back(spec);
+        pos = spec.end;
+    }
+    return out;
+}
+
 bool step_has_input_variables(const std::string &body) {
-    return !parse_selects(body).empty() || !parse_optionals(body).empty();
+    return !parse_selects(body).empty() || !parse_optionals(body).empty() ||
+           !parse_inputs(body).empty();
 }
 
 bool step_has_input_variables(const SopStep &step) {
@@ -155,14 +191,14 @@ std::string apply_select_answers(const std::string &body,
                                  const std::vector<SopSelectSpec> &selects,
                                  const std::vector<int> &answers,
                                  const std::string &prior_chat_response) {
-    return apply_step_interactions(body, selects, answers, {}, {}, prior_chat_response);
+    return apply_step_interactions(body, selects, answers, {}, {}, {}, {}, prior_chat_response);
 }
 
 std::string apply_optional_answers(const std::string &body,
                                    const std::vector<SopOptionalSpec> &optionals,
                                    const std::vector<bool> &include,
                                    const std::string &prior_chat_response) {
-    return apply_step_interactions(body, {}, {}, optionals, include, prior_chat_response);
+    return apply_step_interactions(body, {}, {}, optionals, include, {}, {}, prior_chat_response);
 }
 
 std::string apply_step_interactions(const std::string &body,
@@ -170,6 +206,8 @@ std::string apply_step_interactions(const std::string &body,
                                     const std::vector<int> &select_answers,
                                     const std::vector<SopOptionalSpec> &optionals,
                                     const std::vector<bool> &optional_include,
+                                    const std::vector<SopInputSpec> &inputs,
+                                    const std::vector<std::string> &input_values,
                                     const std::string &prior_chat_response) {
     std::vector<Replacement> reps;
     for (size_t i = 0; i < selects.size(); i++) {
@@ -189,6 +227,17 @@ std::string apply_step_interactions(const std::string &body,
         r.end = optionals[i].end;
         if (i < optional_include.size() && optional_include[i]) {
             r.text = expand_response_token(optionals[i].body, prior_chat_response);
+        }
+        reps.push_back(std::move(r));
+    }
+    for (size_t i = 0; i < inputs.size(); i++) {
+        Replacement r;
+        r.start = inputs[i].start;
+        r.end = inputs[i].end;
+        if (i < input_values.size()) {
+            r.text = expand_response_token(input_values[i], prior_chat_response);
+        } else {
+            r.text = expand_response_token(inputs[i].body, prior_chat_response);
         }
         reps.push_back(std::move(r));
     }

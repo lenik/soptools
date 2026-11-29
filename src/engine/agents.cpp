@@ -60,6 +60,10 @@ std::string default_agent_cmdline(const std::string &role_slug) {
     if (role_slug == "chat" || role_slug == "gpt") {
         return bin + " sopdlg --paste -s \"Prompt has been copied to the clipboard\"";
     }
+    if (role_slug == "figm" || role_slug == "figma") {
+        return bin +
+               " sopdlg --paste -t \"Figm\" -s \"Prompt copied — paste into Figma Make\"";
+    }
     if (role_slug == "code" || role_slug == "codex") {
         return bin + " sopdlg --confirm -t \"Code\" -s \"Prompt copied — forward to Code\"";
     }
@@ -83,6 +87,12 @@ std::string agent_cmdline_for_role(const SopAgents &agents, const std::string &r
     }
     if (role_slug == "code") {
         it = agents.by_role.find("codex");
+        if (it != agents.by_role.end() && !it->second.empty()) {
+            return it->second;
+        }
+    }
+    if (role_slug == "figm") {
+        it = agents.by_role.find("figma");
         if (it != agents.by_role.end() && !it->second.empty()) {
             return it->second;
         }

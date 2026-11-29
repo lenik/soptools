@@ -70,6 +70,43 @@ std::string ascii_lower(std::string s) {
     return s;
 }
 
+std::vector<std::string> split_csv_items(const std::string &value) {
+    std::vector<std::string> out;
+    std::stringstream ss(value);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        item = trim(item);
+        if (!item.empty()) {
+            out.push_back(item);
+        }
+    }
+    return out;
+}
+
+/* Require-color: blue, green | Require-All/Any/None: bit [, bit …] */
+bool parse_require_attribute(const std::string &raw_key, const std::string &value, SopStep &step) {
+    const std::string key = ascii_lower(raw_key);
+    if (key.rfind("require-", 0) != 0 || key.size() <= 8) {
+        return false;
+    }
+    const std::string rest = key.substr(8);
+    auto items = split_csv_items(value);
+    if (items.empty()) {
+        return true;
+    }
+    if (rest == "all") {
+        step.require.all_bits.insert(step.require.all_bits.end(), items.begin(), items.end());
+    } else if (rest == "any") {
+        step.require.any_bits.insert(step.require.any_bits.end(), items.begin(), items.end());
+    } else if (rest == "none") {
+        step.require.none_bits.insert(step.require.none_bits.end(), items.begin(), items.end());
+    } else {
+        auto &vals = step.require.enums[rest];
+        vals.insert(vals.end(), items.begin(), items.end());
+    }
+    return true;
+}
+
 void parse_frontmatter_line(const std::string &line, SopStep &step) {
     const size_t colon = line.find(':');
     if (colon == std::string::npos) {
@@ -77,6 +114,9 @@ void parse_frontmatter_line(const std::string &line, SopStep &step) {
     }
     const std::string key = trim(line.substr(0, colon));
     const std::string value = strip_quotes(trim(line.substr(colon + 1)));
+    if (parse_require_attribute(key, value, step)) {
+        return;
+    }
     if (key == "title") {
         step.title = value;
     } else if (key == "description") {
@@ -121,6 +161,15 @@ void parse_frontmatter_line(const std::string &line, SopStep &step) {
             step.extend = SopExtend::Previous;
         } else if (v == "next") {
             step.extend = SopExtend::Next;
+        }
+    } else if (key == "parent" || key == "parents") {
+        std::stringstream ss(value);
+        std::string item;
+        while (std::getline(ss, item, ',')) {
+            item = trim(item);
+            if (!item.empty()) {
+                step.parents.push_back(item);
+            }
         }
     }
 }
@@ -282,6 +331,9 @@ void parse_get_header_line(const std::string &line, SopStep &step) {
     }
     const std::string key = ascii_lower(trim(line.substr(0, colon)));
     const std::string value = trim(line.substr(colon + 1));
+    if (parse_require_attribute(key, value, step)) {
+        return;
+    }
     if (key == "save-as" || key == "save_as" || key == "saveas") {
         step.save_as = value;
         if (!value.empty() &&
@@ -390,16 +442,28 @@ void extract_shell_script_metadata(SopStep &step) {
             saw_shebang = true;
             continue;
         }
-        if (step.title.empty() && t.rfind("#", 0) == 0) {
-            std::string title = trim(t.substr(1));
-            if (!title.empty()) {
-                step.title = title;
+        if (t.rfind("#", 0) == 0) {
+            std::string rest = trim(t.substr(1));
+            if (rest.rfind("parent:", 0) == 0 || rest.rfind("parents:", 0) == 0) {
+                const size_t colon = rest.find(':');
+                const std::string value = trim(rest.substr(colon + 1));
+                std::stringstream ss(value);
+                std::string item;
+                while (std::getline(ss, item, ',')) {
+                    item = trim(item);
+                    if (!item.empty()) {
+                        step.parents.push_back(item);
+                    }
+                }
+                continue;
             }
-            break;
+            if (step.title.empty() && !rest.empty()) {
+                step.title = rest;
+                break;
+            }
+            continue;
         }
-        if (t.rfind("#", 0) != 0) {
-            break;
-        }
+        break;
     }
     step.shell_script = step.body;
     step.kind = SopStepKind::Shell;
@@ -417,6 +481,9 @@ SopRole parse_role_slug(const std::string &slug) {
     if (slug == "code" || slug == "codex") {
         return SopRole::Code;
     }
+    if (slug == "figm" || slug == "figma") {
+        return SopRole::Figm;
+    }
     if (slug.rfind("alt_", 0) == 0) {
         return SopRole::AltCode;
     }
@@ -430,7 +497,8 @@ SopStepKind infer_step_kind(const SopStep &step) {
     if (step.role == SopRole::Shell || !step.shell_script.empty()) {
         return SopStepKind::Shell;
     }
-    if (step.role == SopRole::Chat || step.role == SopRole::Code || step.role == SopRole::AltCode) {
+    if (step.role == SopRole::Chat || step.role == SopRole::Code || step.role == SopRole::Figm ||
+        step.role == SopRole::AltCode) {
         return SopStepKind::AiOutput;
     }
     return SopStepKind::Manual;
@@ -445,7 +513,7 @@ std::optional<SopStep> parse_sop_file(const std::string &path) {
     const size_t slash = path.find_last_of("/\\");
     const std::string filename = slash == std::string::npos ? path : path.substr(slash + 1);
 
-    /* New: 020a.___gpt.create_prd.get / 005a._shell.refactor_figma.sh
+    /* New: 020a.___gpt.create_prd.get / 004a._shell.ensure_layout.sh
      * Legacy: 020gpt.create_prd.md / 020alt_codex.create_prd.md */
     static const std::regex name_re_new(R"(^(\d{3})([a-zA-Z])\.(_*[^.]+)\.([^.]+)\.(md|sh|get)$)");
     static const std::regex name_re_legacy(R"(^(\d{3})([^.]+)\.([^.]+)\.md$)");
@@ -479,6 +547,8 @@ std::optional<SopStep> parse_sop_file(const std::string &path) {
         step.role_slug = "chat";
     } else if (step.role_slug == "codex") {
         step.role_slug = "code";
+    } else if (step.role_slug == "figma") {
+        step.role_slug = "figm";
     }
 
     std::ostringstream body;
@@ -571,10 +641,26 @@ bool write_sop_file(const SopStep &step, const std::string &dir, std::string *er
             content << "\n";
         }
     } else {
-        if (step.extend == SopExtend::Previous) {
-            content << "---\nextend: previous\n---\n\n";
-        } else if (step.extend == SopExtend::Next) {
-            content << "---\nextend: next\n---\n\n";
+        const bool write_extend = step.extend != SopExtend::None;
+        const bool write_parent = !step.parents.empty();
+        if (write_extend || write_parent) {
+            content << "---\n";
+            if (step.extend == SopExtend::Previous) {
+                content << "extend: previous\n";
+            } else if (step.extend == SopExtend::Next) {
+                content << "extend: next\n";
+            }
+            if (write_parent) {
+                content << "parent: ";
+                for (size_t i = 0; i < step.parents.size(); i++) {
+                    if (i) {
+                        content << ", ";
+                    }
+                    content << step.parents[i];
+                }
+                content << "\n";
+            }
+            content << "---\n\n";
         }
         content << step.body;
         if (!step.body.empty() && step.body.back() != '\n') {
@@ -756,6 +842,77 @@ void apply_step_extends(SopDefinition &def) {
     rebuild_branch_groups(def);
 }
 
+/* Empty parents → all short ids of the previous seq in seq_order. */
+void resolve_default_parents(SopDefinition &def) {
+    for (size_t i = 0; i < def.seq_order.size(); i++) {
+        if (i == 0) {
+            continue;
+        }
+        const int prev_seq = def.seq_order[i - 1];
+        const auto pit = def.branch_groups.find(prev_seq);
+        if (pit == def.branch_groups.end()) {
+            continue;
+        }
+        std::vector<std::string> prev_shorts;
+        for (const std::string &pid : pit->second.step_ids) {
+            prev_shorts.push_back(sop_short_id(def.steps.at(pid)));
+        }
+        if (prev_shorts.empty()) {
+            continue;
+        }
+        const int seq = def.seq_order[i];
+        const auto git = def.branch_groups.find(seq);
+        if (git == def.branch_groups.end()) {
+            continue;
+        }
+        for (const std::string &id : git->second.step_ids) {
+            SopStep &step = def.steps.at(id);
+            if (step.parents.empty()) {
+                step.parents = prev_shorts;
+            }
+        }
+    }
+}
+
+/* Steps may declare multiple parents in files; only hubs keep multi-parent.
+ * Same parent set → reuse the same hub id. */
+void synthesize_join_hubs(SopDefinition &def) {
+    def.join_hubs.clear();
+    std::map<std::string, std::string> key_to_hub;
+    int hub_n = 0;
+    for (auto &kv : def.steps) {
+        auto &parents = kv.second.parents;
+        if (parents.size() <= 1) {
+            continue;
+        }
+        std::vector<std::string> sorted = parents;
+        std::sort(sorted.begin(), sorted.end());
+        sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+        std::string key;
+        for (size_t i = 0; i < sorted.size(); i++) {
+            if (i) {
+                key.push_back(',');
+            }
+            key += sorted[i];
+        }
+        std::string hub_id;
+        const auto it = key_to_hub.find(key);
+        if (it != key_to_hub.end()) {
+            hub_id = it->second;
+        } else {
+            hub_n++;
+            hub_id = "hub" + std::to_string(hub_n);
+            SopJoinHub hub;
+            hub.id = hub_id;
+            hub.parents = sorted;
+            def.join_hubs.push_back(hub);
+            key_to_hub[key] = hub_id;
+        }
+        parents.clear();
+        parents.push_back(hub_id);
+    }
+}
+
 SopDefinition load_sop_directory(const std::string &dir) {
     SopDefinition def;
     def.sop_dir = dir;
@@ -789,6 +946,8 @@ SopDefinition load_sop_directory(const std::string &dir) {
 
     rebuild_branch_groups(def);
     apply_step_extends(def);
+    resolve_default_parents(def);
+    synthesize_join_hubs(def);
     return def;
 }
 

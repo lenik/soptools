@@ -29,6 +29,9 @@ wxBitmap RoleBitmap(const SopStep &step, const wxSize &size) {
     case SopRole::Chat:
         art = wxART_TIP;
         break;
+    case SopRole::Figm:
+        art = wxART_LIST_VIEW;
+        break;
     case SopRole::Code:
     case SopRole::AltCode:
         art = wxART_CDROM;
@@ -172,6 +175,28 @@ wxPoint NodeRightPort(const wxPoint &pos, const wxSize &size) {
     return wxPoint(pos.x + size.x, pos.y + size.y / 2);
 }
 
+wxPoint NodeTopPort(const wxPoint &pos, const wxSize &size) {
+    return wxPoint(pos.x + size.x / 2, pos.y);
+}
+
+wxPoint NodeBottomPort(const wxPoint &pos, const wxSize &size) {
+    return wxPoint(pos.x + size.x / 2, pos.y + size.y);
+}
+
+wxPoint NodePortPoint(const wxPoint &pos, const wxSize &size, NodePortSide side) {
+    switch (side) {
+    case NodePortSide::Left:
+        return NodeLeftPort(pos, size);
+    case NodePortSide::Right:
+        return NodeRightPort(pos, size);
+    case NodePortSide::Top:
+        return NodeTopPort(pos, size);
+    case NodePortSide::Bottom:
+        return NodeBottomPort(pos, size);
+    }
+    return NodeLeftPort(pos, size);
+}
+
 void DedupePoints(std::vector<wxPoint> &pts) {
     std::vector<wxPoint> out;
     for (const wxPoint &p : pts) {
@@ -201,10 +226,16 @@ std::vector<wxPoint> RouteBetweenPorts(const wxPoint &from_right, const wxPoint 
     return pts;
 }
 
-/* Wrap to next row: right → down → left past row start → down → right into next node. */
+/* Wrap to next row: right → down → left past node → down → right into left-center.
+ *
+ *                             --.
+ *       .-------------------'
+ *       `---->[ node ]
+ */
 std::vector<wxPoint> RouteWrapToNextRow(const wxPoint &from_right, const wxPoint &to_left, int row_right_x,
                                         int next_row_left_x, int gutter_y) {
     const int x_out = std::max(from_right.x + kRouteStub, row_right_x + kWrapGutter);
+    /* Leading stub must sit left of the target left-center port. */
     int x_in = std::min(to_left.x - kRouteStub, next_row_left_x - kWrapGutter);
     if (x_in >= to_left.x) {
         x_in = to_left.x - kRouteStub;
@@ -212,16 +243,210 @@ std::vector<wxPoint> RouteWrapToNextRow(const wxPoint &from_right, const wxPoint
     if (x_in >= x_out) {
         x_in = std::min(x_out - kWrapGutter, to_left.x - kRouteStub);
     }
+    if (x_in >= to_left.x) {
+        x_in = to_left.x - kRouteStub;
+    }
 
     std::vector<wxPoint> pts;
     pts.push_back(from_right);
     pts.emplace_back(x_out, from_right.y); /* right */
     pts.emplace_back(x_out, gutter_y);     /* down */
-    pts.emplace_back(x_in, gutter_y);      /* left past row start */
-    pts.emplace_back(x_in, to_left.y);     /* down */
-    pts.push_back(to_left);                /* right into node */
+    pts.emplace_back(x_in, gutter_y);      /* left past row start (outside the node) */
+    pts.emplace_back(x_in, to_left.y);     /* down/up to left-center height */
+    pts.push_back(to_left);                /* short leading edge → into left-center */
     DedupePoints(pts);
     return pts;
+}
+
+static wxPoint PortOutStub(const wxPoint &port, NodePortSide side) {
+    switch (side) {
+    case NodePortSide::Left:
+        return wxPoint(port.x - kRouteStub, port.y);
+    case NodePortSide::Right:
+        return wxPoint(port.x + kRouteStub, port.y);
+    case NodePortSide::Top:
+        return wxPoint(port.x, port.y - kRouteStub);
+    case NodePortSide::Bottom:
+        return wxPoint(port.x, port.y + kRouteStub);
+    }
+    return port;
+}
+
+std::vector<wxPoint> RoutePortToPort(const wxPoint &from, NodePortSide from_side, const wxPoint &to,
+                                    NodePortSide to_side) {
+    std::vector<wxPoint> pts;
+    const wxPoint a = PortOutStub(from, from_side);
+    const wxPoint b = PortOutStub(to, to_side);
+    pts.push_back(from);
+    pts.push_back(a);
+
+    if (a.x == b.x || a.y == b.y) {
+        pts.push_back(b);
+    } else if ((from_side == NodePortSide::Left || from_side == NodePortSide::Right) &&
+               (to_side == NodePortSide::Left || to_side == NodePortSide::Right)) {
+        pts.emplace_back(a.x, b.y);
+        pts.push_back(b);
+    } else if ((from_side == NodePortSide::Top || from_side == NodePortSide::Bottom) &&
+               (to_side == NodePortSide::Top || to_side == NodePortSide::Bottom)) {
+        pts.emplace_back(b.x, a.y);
+        pts.push_back(b);
+    } else if (from_side == NodePortSide::Left || from_side == NodePortSide::Right) {
+        pts.emplace_back(a.x, b.y);
+        pts.push_back(b);
+    } else {
+        pts.emplace_back(b.x, a.y);
+        pts.push_back(b);
+    }
+
+    pts.push_back(to);
+    DedupePoints(pts);
+    return pts;
+}
+
+bool IsZWrapToNextRow(const wxPoint &from_pos, const wxSize &from_size, const wxPoint &to_pos,
+                      const wxSize &to_size) {
+    const int from_bottom = from_pos.y + from_size.y;
+    if (to_pos.y < from_bottom + kBranchGap * 2) {
+        return false;
+    }
+    /* Only when target is to the left (row wrap); else vertical/orthogonal. */
+    const int from_cx = from_pos.x + from_size.x / 2;
+    const int to_cx = to_pos.x + to_size.x / 2;
+    return to_cx < from_cx;
+}
+
+bool ParseZWrapEdge(const std::vector<wxPoint> &pts, wxPoint *from_right, wxPoint *to_left, int *x_out,
+                    int *gutter_y, int *x_in) {
+    /* Expected: from → (x_out,from.y) → (x_out,gutter) → (x_in,gutter) → (x_in,to.y) → to */
+    if (pts.size() < 6 || !from_right || !to_left || !x_out || !gutter_y || !x_in) {
+        return false;
+    }
+    const wxPoint &a = pts.front();
+    const wxPoint &b = pts.back();
+    if (b.y <= a.y || b.x >= a.x) {
+        return false;
+    }
+    /* Find the long horizontal segment (shared bus candidate). */
+    int bus_i = -1;
+    int best_w = 0;
+    for (size_t i = 1; i + 1 < pts.size(); i++) {
+        if (pts[i].y == pts[i + 1].y) {
+            const int w = std::abs(pts[i].x - pts[i + 1].x);
+            if (w > best_w) {
+                best_w = w;
+                bus_i = static_cast<int>(i);
+            }
+        }
+    }
+    if (bus_i < 0 || best_w < kWrapGutter) {
+        return false;
+    }
+    *from_right = a;
+    *to_left = b;
+    *gutter_y = pts[static_cast<size_t>(bus_i)].y;
+    *x_out = std::max(pts[static_cast<size_t>(bus_i)].x, pts[static_cast<size_t>(bus_i) + 1].x);
+    *x_in = std::min(pts[static_cast<size_t>(bus_i)].x, pts[static_cast<size_t>(bus_i) + 1].x);
+    return true;
+}
+
+std::vector<wxPoint> BuildZWrapEdge(const wxPoint &from_right, const wxPoint &to_left, int x_out, int gutter_y,
+                                   int x_in) {
+    std::vector<wxPoint> pts;
+    pts.push_back(from_right);
+    pts.emplace_back(x_out, from_right.y);
+    pts.emplace_back(x_out, gutter_y);
+    pts.emplace_back(x_in, gutter_y);
+    pts.emplace_back(x_in, to_left.y);
+    pts.push_back(to_left);
+    DedupePoints(pts);
+    return pts;
+}
+
+static void ChooseNodePorts(const wxPoint &from_pos, const wxSize &from_size, const wxPoint &to_pos,
+                            const wxSize &to_size, NodePortSide &from_side, NodePortSide &to_side) {
+    const int from_cx = from_pos.x + from_size.x / 2;
+    const int from_cy = from_pos.y + from_size.y / 2;
+    const int to_cx = to_pos.x + to_size.x / 2;
+    const int to_cy = to_pos.y + to_size.y / 2;
+    const int dx = to_cx - from_cx;
+    const int dy = to_cy - from_cy;
+
+    if (std::abs(dx) >= std::abs(dy)) {
+        if (dx >= 0) {
+            from_side = NodePortSide::Right;
+            to_side = NodePortSide::Left;
+        } else {
+            from_side = NodePortSide::Left;
+            to_side = NodePortSide::Right;
+        }
+    } else if (dy >= 0) {
+        from_side = NodePortSide::Bottom;
+        to_side = NodePortSide::Top;
+    } else {
+        from_side = NodePortSide::Top;
+        to_side = NodePortSide::Bottom;
+    }
+}
+
+std::vector<wxPoint> RouteNodeToNode(const wxPoint &from_pos, const wxSize &from_size, const wxPoint &to_pos,
+                                    const wxSize &to_size) {
+    if (IsZWrapToNextRow(from_pos, from_size, to_pos, to_size)) {
+        const wxPoint from = NodeRightPort(from_pos, from_size);
+        const wxPoint to = NodeLeftPort(to_pos, to_size);
+        const int gutter_y = (from_pos.y + from_size.y + to_pos.y) / 2;
+        return RouteWrapToNextRow(from, to, from_pos.x + from_size.x, to_pos.x, gutter_y);
+    }
+
+    NodePortSide from_side = NodePortSide::Right;
+    NodePortSide to_side = NodePortSide::Left;
+    ChooseNodePorts(from_pos, from_size, to_pos, to_size, from_side, to_side);
+    return RoutePortToPort(NodePortPoint(from_pos, from_size, from_side), from_side,
+                           NodePortPoint(to_pos, to_size, to_side), to_side);
+}
+
+std::vector<wxPoint> RoutePointToNode(const wxPoint &from, const wxPoint &to_pos, const wxSize &to_size) {
+    const int to_cx = to_pos.x + to_size.x / 2;
+    const int to_cy = to_pos.y + to_size.y / 2;
+    const int dx = to_cx - from.x;
+    const int dy = to_cy - from.y;
+    NodePortSide to_side;
+    if (std::abs(dx) >= std::abs(dy)) {
+        to_side = dx >= 0 ? NodePortSide::Left : NodePortSide::Right;
+    } else {
+        to_side = dy >= 0 ? NodePortSide::Top : NodePortSide::Bottom;
+    }
+    /* Hub/point → next-row node: Z-wrap only when heading left. */
+    if (to_pos.y >= from.y + kBranchGap * 2 && to_cx < from.x) {
+        const wxPoint to = NodeLeftPort(to_pos, to_size);
+        const int gutter_y = (from.y + to_pos.y) / 2;
+        return RouteWrapToNextRow(from, to, from.x, to_pos.x, gutter_y);
+    }
+    const NodePortSide from_side =
+        (std::abs(dx) >= std::abs(dy)) ? (dx >= 0 ? NodePortSide::Right : NodePortSide::Left)
+                                      : (dy >= 0 ? NodePortSide::Bottom : NodePortSide::Top);
+    return RoutePortToPort(from, from_side, NodePortPoint(to_pos, to_size, to_side), to_side);
+}
+
+std::vector<wxPoint> RouteNodeToPoint(const wxPoint &from_pos, const wxSize &from_size, const wxPoint &to) {
+    const int from_cx = from_pos.x + from_size.x / 2;
+    const int from_cy = from_pos.y + from_size.y / 2;
+    const int dx = to.x - from_cx;
+    const int dy = to.y - from_cy;
+    if (to.y >= from_pos.y + from_size.y + kBranchGap * 2 && to.x < from_cx) {
+        const wxPoint from = NodeRightPort(from_pos, from_size);
+        const int gutter_y = (from_pos.y + from_size.y + to.y) / 2;
+        return RouteWrapToNextRow(from, to, from_pos.x + from_size.x, to.x, gutter_y);
+    }
+    NodePortSide from_side;
+    if (std::abs(dx) >= std::abs(dy)) {
+        from_side = dx >= 0 ? NodePortSide::Right : NodePortSide::Left;
+    } else {
+        from_side = dy >= 0 ? NodePortSide::Bottom : NodePortSide::Top;
+    }
+    const NodePortSide to_side =
+        (std::abs(dx) >= std::abs(dy)) ? (dx >= 0 ? NodePortSide::Left : NodePortSide::Right)
+                                      : (dy >= 0 ? NodePortSide::Top : NodePortSide::Bottom);
+    return RoutePortToPort(NodePortPoint(from_pos, from_size, from_side), from_side, to, to_side);
 }
 
 void DrawArrowHead(wxGraphicsContext *gc, double tip_x, double tip_y, double dir_x, double dir_y,
@@ -298,23 +523,33 @@ void AppendEdge(std::vector<SopGraphEdge> &edges, const std::vector<wxPoint> &pt
         return;
     }
     SopGraphEdge edge;
-    edge.points = pts;
+    edge.points.reserve(pts.size());
+    for (const wxPoint &p : pts) {
+        edge.points.emplace_back(p.x, p.y);
+    }
     edge.on_active_path = on_active;
     edge.is_fork = is_fork;
     edge.show_arrow = show_arrow;
     edges.push_back(edge);
 }
 
-/* Hub (column box port) to a node left-mid, or node right-mid to hub. */
+/* Hub (column box port) ↔ node side port: always an orthogonal L via hub.x.
+ * (Using to.y when drawing port→hub collapsed to a diagonal and crossed.) */
 std::vector<wxPoint> RouteHubToPort(const wxPoint &hub, const wxPoint &port, bool hub_is_start) {
     std::vector<wxPoint> pts;
-    const wxPoint &from = hub_is_start ? hub : port;
-    const wxPoint &to = hub_is_start ? port : hub;
-    pts.push_back(from);
-    if (from.y != to.y) {
-        pts.emplace_back(hub.x, to.y);
+    if (hub_is_start) {
+        pts.push_back(hub);
+        if (hub.y != port.y) {
+            pts.emplace_back(hub.x, port.y);
+        }
+        pts.push_back(port);
+    } else {
+        pts.push_back(port);
+        if (port.y != hub.y) {
+            pts.emplace_back(hub.x, port.y);
+        }
+        pts.push_back(hub);
     }
-    pts.push_back(to);
     DedupePoints(pts);
     return pts;
 }

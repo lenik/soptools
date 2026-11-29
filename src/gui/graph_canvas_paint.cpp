@@ -14,10 +14,14 @@
 #include <wx/artprov.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <map>
+#include <memory>
+#include <set>
+#include <utility>
 
-int SopGraphCanvas::LayoutColumnsPerRow() const {
+int SopGraphCanvas::MaxColumnsThatFit() const {
     int client_w = GetClientSize().x;
     if (client_w <= 0 && GetParent()) {
         client_w = GetParent()->GetClientSize().x - 24;
@@ -25,24 +29,34 @@ int SopGraphCanvas::LayoutColumnsPerRow() const {
     if (client_w <= 0) {
         client_w = 800;
     }
-    /* Use branch column pitch so wrapping leaves room for bent edges. */
-    const int col_pitch = kMaxNodeW + kBranchColGap;
-    const int usable = static_cast<int>(client_w / zoom_) - kMarginX * 2;
+    /* Prefer normal column pitch; branch gaps are occasional, not every column. */
+    const int col_pitch = kMaxNodeW + kColGap;
+    const int usable = static_cast<int>(client_w / zoom_) - kLayoutFitMargin * 2;
     return std::max(1, usable / col_pitch);
 }
 
+int SopGraphCanvas::LayoutColumnsPerRow() const {
+    return MaxColumnsThatFit();
+}
+
 int SopGraphCanvas::LayoutColumnsKey() const {
-    const int cols = LayoutColumnsPerRow();
+    const int cols = cols_per_row_ > 0 ? cols_per_row_ : MaxColumnsThatFit();
     return cols * 1000 + static_cast<int>(zoom_ * 100);
 }
 
 void SopGraphCanvas::RelayoutIfNeeded() {
-    const int key = LayoutColumnsKey();
-    if (key == layout_cols_key_ && !nodes_.empty()) {
+    if (design_mode_ && !steps_.empty()) {
+        /* Design mode keeps manual positions; only refresh joins/edges on resize. */
+        FinalizeGraphTopology();
+        UpdateGraphExtents();
         return;
     }
+
+    /* Row-first pixel wrap inside LayoutGraph — reflow on resize so columns that
+     * would sit past the viewport move to the next row (and unwrap when wider). */
+    cols_per_row_ = MaxColumnsThatFit();
     LayoutGraph();
-    layout_cols_key_ = key;
+    layout_cols_key_ = LayoutColumnsKey();
 }
 
 void SopGraphCanvas::CenterPan() {
@@ -51,25 +65,133 @@ void SopGraphCanvas::CenterPan() {
         pan_ = wxPoint(0, 0);
         return;
     }
-    pan_.x = (client.x - static_cast<int>(graph_size_.x * zoom_)) / 2;
-    pan_.y = (client.y - static_cast<int>(graph_size_.y * zoom_)) / 2;
+    const int left = static_cast<int>(content_min_.x * zoom_);
+    const int top = static_cast<int>(content_min_.y * zoom_);
+    const int right = static_cast<int>(graph_size_.x * zoom_);
+    const int bottom = static_cast<int>(graph_size_.y * zoom_);
+    pan_.x = (client.x - (right - left)) / 2 - left;
+    pan_.y = (client.y - (bottom - top)) / 2 - top;
 }
 
 void SopGraphCanvas::ClampPan() {
     pan_ = ClampPanPoint(pan_);
 }
 
-std::vector<wxPoint> SopGraphCanvas::RouteEdge(const wxPoint &from, const wxPoint &to, int from_row,
-                                               int to_row, bool is_fork) const {
-    (void)from_row;
-    (void)to_row;
-    (void)is_fork;
-    return RouteBetweenPorts(from, to);
+void SopGraphCanvas::ApplyDesignPositions() {
+    if (!design_mode_ || design_pos_.empty()) {
+        return;
+    }
+    for (auto *node : steps_) {
+        const auto it = design_pos_.find(node->step_id);
+        if (it != design_pos_.end()) {
+            node->pos = sopgraph::GraphPoint(it->second.x, it->second.y);
+        }
+    }
+}
+
+void SopGraphCanvas::RememberDesignPositions() {
+    design_pos_.clear();
+    for (const auto *node : steps_) {
+        design_pos_[node->step_id] = wxPoint(node->pos.x, node->pos.y);
+    }
+}
+
+void SopGraphCanvas::RefreshNodeCaches() {
+    steps_.clear();
+    joins_.clear();
+    for (auto &n : model_.nodes()) {
+        if (auto *s = sopgraph::as_step(n.get())) {
+            steps_.push_back(s);
+        } else if (auto *j = sopgraph::as_join(n.get())) {
+            joins_.push_back(j);
+        }
+    }
+}
+
+void SopGraphCanvas::RewireEdges() {
+    if (!engine_) {
+        return;
+    }
+    model_.wire_edges(engine_->definition());
+}
+
+void SopGraphCanvas::FinalizeGraphTopology() {
+    if (!engine_) {
+        RefreshNodeCaches();
+        return;
+    }
+    const SopDefinition &def = engine_->definition();
+    std::set<std::string> active;
+    for (auto &n : model_.nodes()) {
+        if (auto *s = sopgraph::as_step(n.get()); s && s->on_active_path) {
+            active.insert(s->step_id);
+        }
+    }
+    model_.bind_hub_io(def, active);
+    model_.apply_hidden(def, design_mode_ ? hidden_step_ids_ : std::set<std::string>{});
+    model_.reduce_joins();
+    if (design_mode_) {
+        model_.adjust_multi_parent_hubs();
+    }
+    model_.wire_edges(def);
+    RefreshNodeCaches();
+    for (auto *j : joins_) {
+        j->selected = j->id == selected_join_id_;
+    }
+}
+
+void SopGraphCanvas::UpdateGraphExtents() {
+    int min_x = kMarginX;
+    int min_y = kMarginY;
+    int max_x = kMarginX;
+    int max_y = kMarginY;
+    bool any = false;
+    for (const auto *node : steps_) {
+        if (!node || node->hidden) continue;
+        if (!any) {
+            min_x = node->pos.x;
+            min_y = node->pos.y;
+            max_x = node->pos.x + node->size.x;
+            max_y = node->pos.y + node->size.y;
+            any = true;
+        } else {
+            min_x = std::min(min_x, node->pos.x);
+            min_y = std::min(min_y, node->pos.y);
+            max_x = std::max(max_x, node->pos.x + node->size.x);
+            max_y = std::max(max_y, node->pos.y + node->size.y);
+        }
+    }
+    for (const auto &edge : model_.edges()) {
+        for (const auto &gp : edge.points) {
+            min_x = std::min(min_x, gp.x);
+            min_y = std::min(min_y, gp.y);
+            max_x = std::max(max_x, gp.x);
+            max_y = std::max(max_y, gp.y);
+        }
+    }
+    for (const auto *j : joins_) {
+        if (!j) continue;
+        min_x = std::min(min_x, j->pos.x);
+        min_y = std::min(min_y, j->pos.y);
+        max_x = std::max(max_x, j->pos.x + j->size.x);
+        max_y = std::max(max_y, j->pos.y + j->size.y);
+    }
+    /* Do not auto-shift content when dragging past the left/top margin — that
+     * felt like the viewport panning and yanked nodes far away. Keep the real
+     * bbox and let ClampPan reach nodes above/left of the origin. */
+    content_min_.x = min_x;
+    content_min_.y = min_y;
+    graph_size_.x = max_x + kLayoutFitMargin + kWrapGutter;
+    graph_size_.y = std::max(max_y + kMarginY, min_y + 140);
+    if (design_mode_) {
+        RememberDesignPositions();
+    }
 }
 
 void SopGraphCanvas::LayoutGraph() {
-    nodes_.clear();
-    edges_.clear();
+    model_.clear();
+    steps_.clear();
+    joins_.clear();
     if (!engine_) {
         return;
     }
@@ -77,7 +199,9 @@ void SopGraphCanvas::LayoutGraph() {
     wxClientDC dc(this);
     dc.SetFont(NodeFont(GetFont()));
 
-    cols_per_row_ = LayoutColumnsPerRow();
+    if (cols_per_row_ < 1) {
+        cols_per_row_ = MaxColumnsThatFit();
+    }
 
     const SopDefinition &def = engine_->definition();
     const auto &order = engine_->active_steps();
@@ -87,14 +211,18 @@ void SopGraphCanvas::LayoutGraph() {
         path_index[order[i]] = i;
     }
 
-    struct SeqCol {
-        int seq = 0;
+    enum class FlowKind { Steps, Hub };
+    struct FlowCol {
+        FlowKind kind = FlowKind::Steps;
+        int seq = 0; /* primary seq for Steps; unused for Hub */
+        std::string hub_id;
         int flow_index = 0;
         int wrap_row = 0;
         int wrap_col = 0;
         int col_w = kMinNodeW;
         int col_h = 0;
         int x = 0;
+        bool is_options_group = false; /* same-seq a/z… options column */
         wxRect box;
         wxPoint port_left;
         wxPoint port_right;
@@ -102,19 +230,68 @@ void SopGraphCanvas::LayoutGraph() {
         std::map<std::string, NodeMeasure> measures;
         std::vector<SopGraphNode *> nodes;
     };
-    std::vector<SeqCol> columns;
-    int flow_index = 0;
-    for (int seq : def.seq_order) {
-        const auto git = def.branch_groups.find(seq);
-        if (git == def.branch_groups.end()) {
+
+    /* Hub structure exists before layout: stack parents vertically (centered),
+     * place hub in the next column (with kHubGap), skip absorbed parent seqs.
+     * That pushes following nodes so the hub has room. */
+    std::set<int> skip_seqs;
+    std::map<int, const SopJoinHub *> hub_after_min_seq;
+    for (const SopJoinHub &hub : def.join_hubs) {
+        std::vector<int> parent_seqs;
+        for (const std::string &ps : hub.parents) {
+            const std::string pid = find_step_id_by_short(def, ps);
+            if (!pid.empty()) {
+                parent_seqs.push_back(def.steps.at(pid).seq);
+            }
+        }
+        std::sort(parent_seqs.begin(), parent_seqs.end());
+        parent_seqs.erase(std::unique(parent_seqs.begin(), parent_seqs.end()), parent_seqs.end());
+        if (parent_seqs.empty()) {
             continue;
         }
-        SeqCol col;
+        const int min_seq = parent_seqs.front();
+        for (size_t i = 1; i < parent_seqs.size(); i++) {
+            skip_seqs.insert(parent_seqs[i]);
+        }
+        hub_after_min_seq[min_seq] = &hub;
+    }
+
+    std::vector<FlowCol> columns;
+    int flow_index = 0;
+    for (int seq : def.seq_order) {
+        if (skip_seqs.count(seq)) {
+            continue;
+        }
+        const auto git = def.branch_groups.find(seq);
+        if (git == def.branch_groups.end() && !hub_after_min_seq.count(seq)) {
+            continue;
+        }
+
+        FlowCol col;
+        col.kind = FlowKind::Steps;
         col.seq = seq;
         col.flow_index = flow_index++;
-        col.wrap_row = col.flow_index / cols_per_row_;
-        col.wrap_col = col.flow_index % cols_per_row_;
-        col.step_ids = git->second.step_ids;
+
+        if (hub_after_min_seq.count(seq)) {
+            const SopJoinHub *hub = hub_after_min_seq[seq];
+            std::vector<std::pair<int, std::string>> items;
+            for (const std::string &ps : hub->parents) {
+                const std::string pid = find_step_id_by_short(def, ps);
+                if (pid.empty()) {
+                    continue;
+                }
+                items.emplace_back(def.steps.at(pid).seq, pid);
+            }
+            std::sort(items.begin(), items.end());
+            for (const auto &it : items) {
+                col.step_ids.push_back(it.second);
+            }
+            col.is_options_group = false; /* hub parents: vertical stack, not options fan */
+        } else {
+            col.step_ids = git->second.step_ids;
+            col.is_options_group = col.step_ids.size() > 1;
+        }
+
         for (const std::string &id : col.step_ids) {
             const NodeMeasure m = MeasureNode(def.steps.at(id), id, engine_, dc);
             col.measures[id] = m;
@@ -125,196 +302,219 @@ void SopGraphCanvas::LayoutGraph() {
             col.col_h += static_cast<int>(col.step_ids.size() - 1) * kBranchGap;
         }
         columns.push_back(col);
+
+        if (hub_after_min_seq.count(seq)) {
+            FlowCol hcol;
+            hcol.kind = FlowKind::Hub;
+            hcol.hub_id = hub_after_min_seq[seq]->id;
+            hcol.flow_index = flow_index++;
+            hcol.col_w = kHubColW;
+            hcol.col_h = kHubColW;
+            columns.push_back(hcol);
+        }
     }
 
-    std::map<int, std::vector<SeqCol *>> row_cols;
-    for (SeqCol &col : columns) {
+    /* Row-first wrap by pixel width: fill row1, then row2, … Keep parent-stack+hub together. */
+    {
+        const wxSize client = GetClientSize();
+        const int row_budget =
+            client.x > 0 ? std::max(kMinNodeW + kMarginX * 2,
+                                    static_cast<int>(client.x / zoom_) - kLayoutFitMargin * 2)
+                         : (cols_per_row_ > 0 ? cols_per_row_ : 6) * (kMaxNodeW + kColGap);
+        int row = 0;
+        int x = kMarginX;
+        int slot = 0;
+        auto gap_after = [](const FlowCol &c, const FlowCol *next) {
+            if (c.kind == FlowKind::Hub || (next && next->kind == FlowKind::Hub)) {
+                return kHubGap;
+            }
+            if (c.is_options_group || (next && next->is_options_group)) {
+                return kBranchColGap;
+            }
+            return kColGap;
+        };
+        for (size_t i = 0; i < columns.size(); i++) {
+            const bool pair_with_hub =
+                columns[i].kind == FlowKind::Steps && i + 1 < columns.size() &&
+                columns[i + 1].kind == FlowKind::Hub;
+            int block_w = columns[i].col_w;
+            if (pair_with_hub) {
+                block_w += kHubGap + columns[i + 1].col_w;
+            }
+            if (x > kMarginX && x + block_w > row_budget) {
+                row++;
+                x = kMarginX;
+                slot = 0;
+            }
+            columns[i].wrap_row = row;
+            columns[i].wrap_col = slot++;
+            columns[i].x = x;
+            x += columns[i].col_w + gap_after(columns[i], pair_with_hub ? &columns[i + 1] : nullptr);
+            if (pair_with_hub) {
+                columns[i + 1].wrap_row = row;
+                columns[i + 1].wrap_col = slot++;
+                columns[i + 1].x = x;
+                const FlowCol *after_hub = (i + 2 < columns.size()) ? &columns[i + 2] : nullptr;
+                x += columns[i + 1].col_w + gap_after(columns[i + 1], after_hub);
+                i++; /* consumed hub */
+            }
+        }
+    }
+
+    /* Place row-by-row: each row's Y comes from the previous row's actual
+     * bounding rect (supports any number of stacked option nodes). */
+    std::map<int, std::vector<FlowCol *>> row_cols;
+    for (FlowCol &col : columns) {
         row_cols[col.wrap_row].push_back(&col);
     }
-    for (auto &kv : row_cols) {
-        std::sort(kv.second.begin(), kv.second.end(),
-                  [](const SeqCol *a, const SeqCol *b) { return a->wrap_col < b->wrap_col; });
-        int x = kMarginX;
-        for (size_t i = 0; i < kv.second.size(); i++) {
-            SeqCol *col = kv.second[i];
-            col->x = x;
-            const bool branch_col = col->step_ids.size() > 1;
-            const bool next_branch =
-                i + 1 < kv.second.size() && kv.second[i + 1]->step_ids.size() > 1;
-            const int gap = (branch_col || next_branch) ? kBranchColGap : kColGap;
-            x += col->col_w + gap;
-        }
-    }
 
-    std::map<int, int> row_block_h;
-    for (const SeqCol &col : columns) {
-        row_block_h[col.wrap_row] = std::max(row_block_h[col.wrap_row], col.col_h + 8);
-    }
-
-    std::map<int, int> row_y;
     int y_cursor = kMarginY;
-    for (const auto &kv : row_block_h) {
-        row_y[kv.first] = y_cursor;
-        y_cursor += kv.second + kRowGap;
-    }
-
-    for (const SeqCol &col : columns) {
-        const int count = static_cast<int>(col.step_ids.size());
-        const int base_y = row_y[col.wrap_row];
-        const int block_h = row_block_h[col.wrap_row];
-
-        int stack_h = 0;
-        for (const std::string &id : col.step_ids) {
-            stack_h += col.measures.at(id).size.y;
+    for (auto &rkv : row_cols) {
+        std::vector<FlowCol *> &cols = rkv.second;
+        int row_h = 0;
+        for (FlowCol *col : cols) {
+            row_h = std::max(row_h, col->col_h);
         }
-        if (count > 1) {
-            stack_h += (count - 1) * kBranchGap;
-        }
-        int y = base_y + (block_h - stack_h) / 2;
+        const int base_y = y_cursor;
 
-        for (int i = 0; i < count; i++) {
-            const std::string &id = col.step_ids[static_cast<size_t>(i)];
-            const NodeMeasure &m = col.measures.at(id);
-
-            SopGraphNode node;
-            node.step_id = id;
-            node.seq = col.seq;
-            node.wrap_row = col.wrap_row;
-            node.wrap_col = col.wrap_col;
-            node.pos = wxPoint(col.x, y);
-            node.size = m.size;
-            node.title_text = m.title_text;
-            node.show_check = m.show_check;
-            node.show_error = m.show_error;
-            node.has_input_variables = m.has_input_variables;
-            node.included = engine_->is_included(id);
-            node.on_active_path = path_index.count(id) > 0;
-            node.started = engine_->is_started(id);
-            node.is_current = node.on_active_path && path_index[id] == engine_->current_index();
-            node.selected = id == selected_step_id_;
-            if (node.on_active_path) {
-                node.path_index = path_index[id];
+        for (FlowCol *col : cols) {
+            if (col->kind == FlowKind::Hub) {
+                const int y = base_y + (row_h - col->col_h) / 2;
+                auto join = std::make_unique<sopgraph::JoinNode>();
+                join->id = col->hub_id;
+                join->join_kind = SopJoinKind::MultiParent;
+                join->size = sopgraph::GraphSize(kHubColW, kHubColW);
+                join->pos = sopgraph::GraphPoint(col->x + (col->col_w - kHubColW) / 2,
+                                                 y + (col->col_h - kHubColW) / 2);
+                const int mid_y = join->pos.y + join->size.y / 2;
+                model_.add_join(std::move(join));
+                col->box = wxRect(col->x, y, col->col_w, col->col_h);
+                col->port_left = wxPoint(col->box.GetLeft(), mid_y);
+                col->port_right = wxPoint(col->box.GetRight(), mid_y);
+                continue;
             }
-            nodes_.push_back(node);
 
-            y += m.size.y + kBranchGap;
-        }
-    }
-
-    std::map<std::string, SopGraphNode *> node_by_id;
-    for (auto &node : nodes_) {
-        node_by_id[node.step_id] = &node;
-    }
-    for (SeqCol &col : columns) {
-        col.nodes.clear();
-        for (const std::string &id : col.step_ids) {
-            const auto it = node_by_id.find(id);
-            if (it != node_by_id.end()) {
-                col.nodes.push_back(it->second);
+            const int count = static_cast<int>(col->step_ids.size());
+            int stack_h = 0;
+            for (const std::string &id : col->step_ids) {
+                stack_h += col->measures.at(id).size.y;
             }
-        }
-    }
+            if (count > 1) {
+                stack_h += (count - 1) * kBranchGap;
+            }
+            int y = base_y + (row_h - stack_h) / 2;
 
-    /* Column = bounding box + padding; left/right mid are the external ports. */
-    for (SeqCol &col : columns) {
-        if (col.nodes.empty()) {
-            continue;
-        }
-        int left = col.nodes.front()->pos.x;
-        int top = col.nodes.front()->pos.y;
-        int right = left + col.nodes.front()->size.x;
-        int bottom = top + col.nodes.front()->size.y;
-        for (const SopGraphNode *n : col.nodes) {
-            left = std::min(left, n->pos.x);
-            top = std::min(top, n->pos.y);
-            right = std::max(right, n->pos.x + n->size.x);
-            bottom = std::max(bottom, n->pos.y + n->size.y);
-        }
-        col.box = wxRect(left - kColBoxPad, top - kColBoxPad, (right - left) + 2 * kColBoxPad,
-                         (bottom - top) + 2 * kColBoxPad);
-        col.port_left = wxPoint(col.box.GetLeft(), col.box.GetTop() + col.box.GetHeight() / 2);
-        col.port_right = wxPoint(col.box.GetRight(), col.box.GetTop() + col.box.GetHeight() / 2);
-    }
+            for (int i = 0; i < count; i++) {
+                const std::string &id = col->step_ids[static_cast<size_t>(i)];
+                const NodeMeasure &m = col->measures.at(id);
 
-    /* Column-to-column: same row = direct; wrap = right-down-left-down-right. */
-    std::map<int, int> row_right_x;
-    std::map<int, int> row_left_x;
-    for (const SeqCol &col : columns) {
-        if (col.nodes.empty()) {
-            continue;
-        }
-        const int left = col.box.GetLeft();
-        const int right = col.box.GetRight();
-        if (!row_left_x.count(col.wrap_row) || left < row_left_x[col.wrap_row]) {
-            row_left_x[col.wrap_row] = left;
-        }
-        if (!row_right_x.count(col.wrap_row) || right > row_right_x[col.wrap_row]) {
-            row_right_x[col.wrap_row] = right;
-        }
-    }
+                auto node = std::make_unique<sopgraph::StepNode>();
+                node->id = id;
+                node->step_id = id;
+                node->seq = def.steps.at(id).seq;
+                node->wrap_row = col->wrap_row;
+                node->wrap_col = col->wrap_col;
+                node->pos = sopgraph::GraphPoint(col->x, y);
+                node->size = sopgraph::GraphSize(m.size.x, m.size.y);
+                node->title_text = std::string(m.title_text.utf8_string());
+                node->show_check = m.show_check;
+                node->show_error = m.show_error;
+                node->has_input_variables = m.has_input_variables;
+                node->included = engine_->is_included(id);
+                node->on_active_path = path_index.count(id) > 0;
+                node->started = engine_->is_started(id);
+                node->is_current = node->on_active_path && path_index[id] == engine_->current_index();
+                node->selected = id == selected_step_id_;
+                node->hidden = design_mode_ && hidden_step_ids_.count(id) > 0;
+                if (node->on_active_path) {
+                    node->path_index = path_index[id];
+                }
+                model_.add_step(std::move(node));
 
-    int wrap_left_extent = kMarginX;
-    int wrap_right_extent = kMarginX;
-    for (size_t i = 0; i + 1 < columns.size(); i++) {
-        const SeqCol &a = columns[i];
-        const SeqCol &b = columns[i + 1];
-        if (a.nodes.empty() || b.nodes.empty()) {
-            continue;
-        }
-        if (a.wrap_row == b.wrap_row) {
-            AppendEdge(edges_, RouteBetweenPorts(a.port_right, b.port_left), true, false, true);
-            continue;
-        }
-        const int gutter_y = row_y[a.wrap_row] + row_block_h[a.wrap_row] + kRowGap / 2;
-        const int a_right = row_right_x.count(a.wrap_row) ? row_right_x[a.wrap_row] : a.box.GetRight();
-        const int b_left = row_left_x.count(b.wrap_row) ? row_left_x[b.wrap_row] : b.box.GetLeft();
-        const auto pts = RouteWrapToNextRow(a.port_right, b.port_left, a_right, b_left, gutter_y);
-        for (const wxPoint &p : pts) {
-            wrap_left_extent = std::min(wrap_left_extent, p.x);
-            wrap_right_extent = std::max(wrap_right_extent, p.x);
-        }
-        AppendEdge(edges_, pts, true, false, true);
-    }
-
-    /* Inside a branch column: box ports fan in/out to each node. */
-    for (const SeqCol &col : columns) {
-        if (col.nodes.size() <= 1) {
-            continue;
-        }
-        for (const SopGraphNode *node : col.nodes) {
-            const bool active = node->on_active_path;
-            const wxPoint left = NodeLeftPort(node->pos, node->size);
-            const wxPoint right = NodeRightPort(node->pos, node->size);
-            AppendEdge(edges_, RouteHubToPort(col.port_left, left, true), active, true, active);
-            AppendEdge(edges_, RouteHubToPort(col.port_right, right, false), active, true, false);
-        }
-    }
-
-    int max_x = kMarginX;
-    for (const SeqCol &col : columns) {
-        max_x = std::max(max_x, col.x + col.col_w);
-    }
-    max_x = std::max(max_x, wrap_right_extent);
-
-    graph_size_.x = max_x + kMarginX + kWrapGutter;
-    /* Leave room if wrap arm goes left of the normal margin. */
-    if (wrap_left_extent < 0) {
-        const int shift = -wrap_left_extent + kWrapGutter;
-        for (auto &node : nodes_) {
-            node.pos.x += shift;
-        }
-        for (auto &edge : edges_) {
-            for (auto &p : edge.points) {
-                p.x += shift;
+                y += m.size.y + kBranchGap;
             }
         }
-        graph_size_.x += shift;
+
+        RefreshNodeCaches();
+        std::map<std::string, SopGraphNode *> node_by_id;
+        for (auto *node : steps_) {
+            node_by_id[node->step_id] = node;
+        }
+
+        int row_top = INT_MAX;
+        int row_bottom = INT_MIN;
+        for (FlowCol *col : cols) {
+            if (col->kind == FlowKind::Hub) {
+                row_top = std::min(row_top, col->box.GetTop());
+                row_bottom = std::max(row_bottom, col->box.GetBottom());
+                continue;
+            }
+            col->nodes.clear();
+            for (const std::string &id : col->step_ids) {
+                const auto it = node_by_id.find(id);
+                if (it != node_by_id.end()) {
+                    col->nodes.push_back(it->second);
+                }
+            }
+            if (col->nodes.empty()) {
+                continue;
+            }
+            int left = col->nodes.front()->pos.x;
+            int top = col->nodes.front()->pos.y;
+            int right = left + col->nodes.front()->size.x;
+            int bottom = top + col->nodes.front()->size.y;
+            for (const SopGraphNode *n : col->nodes) {
+                left = std::min(left, n->pos.x);
+                top = std::min(top, n->pos.y);
+                right = std::max(right, n->pos.x + n->size.x);
+                bottom = std::max(bottom, n->pos.y + n->size.y);
+            }
+            col->box = wxRect(left - kColBoxPad, top - kColBoxPad, (right - left) + 2 * kColBoxPad,
+                              (bottom - top) + 2 * kColBoxPad);
+            col->port_left = wxPoint(col->box.GetLeft(), col->box.GetTop() + col->box.GetHeight() / 2);
+            col->port_right = wxPoint(col->box.GetRight(), col->box.GetTop() + col->box.GetHeight() / 2);
+            row_top = std::min(row_top, col->box.GetTop());
+            row_bottom = std::max(row_bottom, col->box.GetBottom());
+        }
+        if (row_top > row_bottom) {
+            row_top = base_y;
+            row_bottom = base_y + row_h;
+        }
+        y_cursor = row_bottom + kRowGap;
     }
-    graph_size_.y = y_cursor + kMarginY;
-    if (graph_size_.y < 140) {
-        graph_size_.y = 140;
+
+    RefreshNodeCaches();
+
+    /* Align multi-parent hub Y to mid of its parent stack. */
+    for (FlowCol &col : columns) {
+        if (col.kind != FlowKind::Hub) {
+            continue;
+        }
+        FlowCol *prev = nullptr;
+        for (FlowCol &c : columns) {
+            if (c.flow_index == col.flow_index - 1) {
+                prev = &c;
+                break;
+            }
+        }
+        if (prev && !prev->nodes.empty()) {
+            const int mid_y = prev->box.GetTop() + prev->box.GetHeight() / 2;
+            for (auto *j : joins_) {
+                if (j->id == col.hub_id) {
+                    j->pos.y = mid_y - j->size.y / 2;
+                    col.port_left.y = mid_y;
+                    col.port_right.y = mid_y;
+                    break;
+                }
+            }
+        }
     }
+
+    ApplyDesignPositions();
+    FinalizeGraphTopology();
+    UpdateGraphExtents();
 }
+
 
 wxPoint SopGraphCanvas::ScreenToGraph(const wxPoint &screen) const {
     const double x = (screen.x - pan_.x) / zoom_;
@@ -323,8 +523,11 @@ wxPoint SopGraphCanvas::ScreenToGraph(const wxPoint &screen) const {
 }
 
 int SopGraphCanvas::HitTestNode(const wxPoint &graph_pt) const {
-    for (int i = static_cast<int>(nodes_.size()) - 1; i >= 0; i--) {
-        const SopGraphNode &n = nodes_[static_cast<size_t>(i)];
+    for (int i = static_cast<int>(steps_.size()) - 1; i >= 0; i--) {
+        const SopGraphNode &n = *steps_[static_cast<size_t>(i)];
+        if (n.hidden) {
+            continue;
+        }
         wxRect r(n.pos.x - kHitPad, n.pos.y - kHitPad, n.size.x + kHitPad * 2, n.size.y + kHitPad * 2);
         if (r.Contains(graph_pt)) {
             return i;
@@ -333,8 +536,27 @@ int SopGraphCanvas::HitTestNode(const wxPoint &graph_pt) const {
     return -1;
 }
 
+int SopGraphCanvas::HitTestJoin(const wxPoint &graph_pt) const {
+    for (int i = static_cast<int>(joins_.size()) - 1; i >= 0; i--) {
+        const SopGraphJoin &j = *joins_[static_cast<size_t>(i)];
+        wxRect r(j.pos.x - kHitPad, j.pos.y - kHitPad, j.size.x + kHitPad * 2, j.size.y + kHitPad * 2);
+        if (r.Contains(graph_pt)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 wxRect SopGraphCanvas::NodeScreenRect(const SopGraphNode &node) const {
-    const wxRect graph_rect(node.pos, node.size);
+    const wxRect graph_rect(node.pos.x, node.pos.y, node.size.x, node.size.y);
+    return wxRect(pan_.x + static_cast<int>(graph_rect.x * zoom_) - kHitPad,
+                  pan_.y + static_cast<int>(graph_rect.y * zoom_) - kHitPad,
+                  static_cast<int>(graph_rect.width * zoom_) + kHitPad * 2 + 2,
+                  static_cast<int>(graph_rect.height * zoom_) + kHitPad * 2 + 2);
+}
+
+wxRect SopGraphCanvas::JoinScreenRect(const SopGraphJoin &join) const {
+    const wxRect graph_rect(join.pos.x, join.pos.y, join.size.x, join.size.y);
     return wxRect(pan_.x + static_cast<int>(graph_rect.x * zoom_) - kHitPad,
                   pan_.y + static_cast<int>(graph_rect.y * zoom_) - kHitPad,
                   static_cast<int>(graph_rect.width * zoom_) + kHitPad * 2 + 2,
@@ -345,21 +567,59 @@ void SopGraphCanvas::UpdateHover(int node_index) {
     if (hover_node_ == node_index) {
         return;
     }
-    if (hover_node_ >= 0 && hover_node_ < static_cast<int>(nodes_.size())) {
-        RefreshRect(NodeScreenRect(nodes_[static_cast<size_t>(hover_node_)]), false);
+    if (hover_node_ >= 0 && hover_node_ < static_cast<int>(steps_.size())) {
+        RefreshRect(NodeScreenRect(*steps_[static_cast<size_t>(hover_node_)]), false);
     }
     hover_node_ = node_index;
-    for (size_t i = 0; i < nodes_.size(); i++) {
-        nodes_[i].hovered = static_cast<int>(i) == hover_node_;
+    for (size_t i = 0; i < steps_.size(); i++) {
+        steps_[i]->hovered = static_cast<int>(i) == hover_node_;
     }
-    if (hover_node_ >= 0 && hover_node_ < static_cast<int>(nodes_.size())) {
-        RefreshRect(NodeScreenRect(nodes_[static_cast<size_t>(hover_node_)]), false);
+    if (hover_node_ >= 0 && hover_node_ < static_cast<int>(steps_.size())) {
+        RefreshRect(NodeScreenRect(*steps_[static_cast<size_t>(hover_node_)]), false);
     }
 }
 
+void SopGraphCanvas::UpdateJoinHover(int join_index) {
+    if (hover_join_ == join_index) {
+        return;
+    }
+    if (hover_join_ >= 0 && hover_join_ < static_cast<int>(joins_.size())) {
+        RefreshRect(JoinScreenRect(*joins_[static_cast<size_t>(hover_join_)]), false);
+    }
+    hover_join_ = join_index;
+    for (size_t i = 0; i < joins_.size(); i++) {
+        joins_[i]->hovered = static_cast<int>(i) == hover_join_;
+    }
+    if (hover_join_ >= 0 && hover_join_ < static_cast<int>(joins_.size())) {
+        RefreshRect(JoinScreenRect(*joins_[static_cast<size_t>(hover_join_)]), false);
+    }
+}
+
+void SopGraphCanvas::DrawJoin(wxGraphicsContext *gc, const SopGraphJoin &join) const {
+    const double cx = join.pos.x + join.size.x / 2.0;
+    const double cy = join.pos.y + join.size.y / 2.0;
+    const double r = std::max(4.0, std::min(join.size.x, join.size.y) * 0.45);
+    wxColour col = join.on_active_path ? SopGraphAccentColour() : SopGraphForkColour();
+    if (join.join_kind == SopJoinKind::Placeholder) {
+        col = wxColour(90, 90, 100);
+    } else if (join.join_kind == SopJoinKind::ShareReduced) {
+        col = wxColour(120, 80, 160);
+    } else if (join.join_kind == SopJoinKind::ConJoin) {
+        col = wxColour(40, 130, 140);
+    }
+    gc->SetBrush(wxBrush(col));
+    gc->SetPen(wxPen(join.selected || join.hovered ? SopGraphAccentColour() : col,
+                     join.selected || join.hovered ? 2 : 1));
+    gc->DrawEllipse(cx - r, cy - r, r * 2, r * 2);
+}
+
 void SopGraphCanvas::DrawNode(wxGraphicsContext *gc, const SopGraphNode &node) {
+    if (node.hidden) {
+        return;
+    }
+
     const SopStep &step = engine_->definition().steps.at(node.step_id);
-    const wxRect r(node.pos, node.size);
+    const wxRect r(node.pos.x, node.pos.y, node.size.x, node.size.y);
     const SopGraphNodeStyle st = StyleForGraphNode(node, step);
 
     gc->SetBrush(wxBrush(st.fill));
@@ -380,7 +640,7 @@ void SopGraphCanvas::DrawNode(wxGraphicsContext *gc, const SopGraphNode &node) {
     gc->PushState();
     gc->Clip(r.x + 1.0, r.y + 1.0, r.width - 2.0, r.height - 2.0);
 
-    wxArrayString lines = wxSplit(node.title_text, '\n');
+    wxArrayString lines = wxSplit(wxString::FromUTF8(node.title_text), '\n');
     double line_h = 0;
     gc->GetTextExtent("Ag", nullptr, &line_h);
     double ty = r.y + kPadY;
@@ -413,20 +673,52 @@ void SopGraphCanvas::DrawEdge(wxGraphicsContext *gc, const SopGraphEdge &edge) c
         return;
     }
 
-    const wxColour col = edge.on_active_path ? SopGraphAccentColour() : SopGraphForkColour();
-    const double pen_w = (edge.on_active_path ? kEdgePenActive : kEdgePenFork) / zoom_;
-    const wxPenStyle style = edge.on_active_path ? wxPENSTYLE_SOLID : wxPENSTYLE_SHORT_DASH;
+    /* Light edges on the active path, or touching the selected node / join /
+     * options group merge ports. */
+    bool lit = edge.on_active_path;
+    if (!selected_step_id_.empty()) {
+        if (edge.from_id == selected_step_id_ || edge.to_id == selected_step_id_) {
+            lit = true;
+        } else {
+            const SopGraphNode *sel = nullptr;
+            for (const auto *s : steps_) {
+                if (s && s->step_id == selected_step_id_) {
+                    sel = s;
+                    break;
+                }
+            }
+            if (sel) {
+                const std::string ml = "merge:" + std::to_string(sel->seq) + ":L";
+                const std::string mr = "merge:" + std::to_string(sel->seq) + ":R";
+                if (edge.from_id == ml || edge.to_id == ml || edge.from_id == mr || edge.to_id == mr) {
+                    lit = true;
+                }
+            }
+        }
+    }
+    if (!selected_join_id_.empty() &&
+        (edge.from_id == selected_join_id_ || edge.to_id == selected_join_id_)) {
+        lit = true;
+    }
+    const wxColour col = lit ? SopGraphAccentColour() : SopGraphForkColour();
+    const double pen_w = (lit ? kEdgePenActive : kEdgePenFork) / zoom_;
+    const wxPenStyle style = lit ? wxPENSTYLE_SOLID : wxPENSTYLE_SHORT_DASH;
     gc->SetPen(wxPen(col, std::max(1, static_cast<int>(std::lround(pen_w))), style));
 
+    std::vector<wxPoint> wpts;
+    wpts.reserve(edge.points.size());
+    for (const auto &gp : edge.points) {
+        wpts.emplace_back(gp.x, gp.y);
+    }
     const double corner_r = kRouteCornerGraph / zoom_;
-    StrokeRoundedPath(gc, edge.points, corner_r);
+    StrokeRoundedPath(gc, wpts, corner_r);
 
-    if (!edge.show_arrow || edge.points.size() < 2) {
+    if (!edge.show_arrow || wpts.size() < 2) {
         return;
     }
 
-    const wxPoint &entry = edge.points.back();
-    const wxPoint &before = edge.points[edge.points.size() - 2];
+    const wxPoint &entry = wpts.back();
+    const wxPoint &before = wpts[wpts.size() - 2];
     const double dx = entry.x - before.x;
     const double dy = entry.y - before.y;
     const double len = std::hypot(dx, dy);
@@ -465,19 +757,23 @@ void SopGraphCanvas::OnPaint(wxPaintEvent &) {
     const double view_h = static_cast<double>(client.y) / zoom_;
     gc->Clip(view_x, view_y, view_w, view_h);
 
-    for (const SopGraphEdge &edge : edges_) {
+    for (const SopGraphEdge &edge : model_.edges()) {
         if (!edge.on_active_path) {
             DrawEdge(gc.get(), edge);
         }
     }
-    for (const SopGraphEdge &edge : edges_) {
+    for (const SopGraphEdge &edge : model_.edges()) {
         if (edge.on_active_path) {
             DrawEdge(gc.get(), edge);
         }
     }
 
-    for (const SopGraphNode &node : nodes_) {
-        DrawNode(gc.get(), node);
+    for (const SopGraphJoin *join : joins_) {
+        if (join) DrawJoin(gc.get(), *join);
+    }
+
+    for (const SopGraphNode *node : steps_) {
+        if (node) DrawNode(gc.get(), *node);
     }
 }
 

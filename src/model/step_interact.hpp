@@ -24,10 +24,18 @@ struct SopOptionalSpec {
     size_t end = 0;
 };
 
+struct SopInputSpec {
+    std::string title;
+    std::string body; /* placeholder / default (may contain \response) */
+    size_t start = 0;
+    size_t end = 0;
+};
+
 std::vector<SopSelectSpec> parse_selects(const std::string &body);
 std::vector<SopOptionalSpec> parse_optionals(const std::string &body);
+std::vector<SopInputSpec> parse_inputs(const std::string &body);
 
-/* True when the step body has pre-run <select> / <optional> inputs (variant node). */
+/* True when the step body has pre-run <select> / <optional> / <input>. */
 bool step_has_input_variables(const std::string &body);
 bool step_has_input_variables(const SopStep &step);
 
@@ -52,12 +60,14 @@ std::string apply_optional_answers(const std::string &body,
                                    const std::vector<bool> &include,
                                    const std::string &prior_chat_response);
 
-/* Apply selects + optionals from the end so offsets stay valid. */
+/* Apply selects + optionals + inputs from the end so offsets stay valid. */
 std::string apply_step_interactions(const std::string &body,
                                     const std::vector<SopSelectSpec> &selects,
                                     const std::vector<int> &select_answers,
                                     const std::vector<SopOptionalSpec> &optionals,
                                     const std::vector<bool> &optional_include,
+                                    const std::vector<SopInputSpec> &inputs,
+                                    const std::vector<std::string> &input_values,
                                     const std::string &prior_chat_response);
 
 /* Walk active_steps upward from before current to find nearest chat response body. */

@@ -26,6 +26,7 @@
 
 #include "config.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -77,17 +78,56 @@ void MainFrame::SetGraphVisible(bool visible) {
 }
 
 void MainFrame::SetLoggingVisible(bool visible) {
+    /* Keep the graph sash untouched: only re-layout the work area (detail|log).
+     * Calling RelayoutMainPanes() here re-SetSize'd content_panel and caused a
+     * gap above the graph after show/hide cycles. */
+    const int saved_graph_sash =
+        (splitter_ && splitter_->IsSplit()) ? splitter_->GetSashPosition() : graph_split_sash_;
+    if (saved_graph_sash > 0) {
+        graph_split_sash_ = saved_graph_sash;
+    }
+
     show_log_ = visible;
     if (view_menu_) {
         view_menu_->Check(ID_SHOW_LOG, visible);
     }
     if (log_view_->IsDetached()) {
         log_view_->SetLoggingVisible(visible);
-    } else {
-        log_host_->Show(visible);
-        log_view_->SetLoggingVisible(visible);
+    } else if (work_splitter_ && detail_pane_ && log_host_) {
+        if (visible) {
+            log_host_->Show();
+            log_view_->SetLoggingVisible(true);
+            if (!work_splitter_->IsSplit()) {
+                const int client_w = std::max(work_splitter_->GetClientSize().x, 400);
+                int sash = log_split_sash_;
+                if (sash < 0) {
+                    sash = std::max(120, client_w + sash); /* sash = width - |log_split_sash_| */
+                }
+                sash = std::clamp(sash, 120, std::max(120, client_w - 120));
+                work_splitter_->SplitVertically(detail_pane_, log_host_, sash);
+            }
+        } else {
+            if (work_splitter_->IsSplit()) {
+                log_split_sash_ = work_splitter_->GetSashPosition();
+                work_splitter_->Unsplit(log_host_);
+            }
+            log_host_->Hide();
+            log_view_->SetLoggingVisible(false);
+        }
+        if (detail_pane_) {
+            detail_pane_->Layout();
+        }
+        if (main_pane_) {
+            main_pane_->Layout();
+        }
+        work_splitter_->Layout();
+        work_splitter_->UpdateSize();
     }
-    RelayoutMainPanes();
+    if (splitter_ && splitter_->IsSplit() && graph_split_sash_ > 0) {
+        ignore_graph_sash_event_ = true;
+        splitter_->SetSashPosition(graph_split_sash_);
+        ignore_graph_sash_event_ = false;
+    }
 }
 
 void MainFrame::ToggleGraphDetach() {
@@ -143,6 +183,10 @@ void MainFrame::DetachLogPane() {
         return;
     }
     log_view_->Detach();
+    if (work_splitter_ && work_splitter_->IsSplit()) {
+        log_split_sash_ = work_splitter_->GetSashPosition();
+        work_splitter_->Unsplit(log_host_);
+    }
     log_host_->Hide();
     UpdateDetachButton(log_detach_btn_, log_host_, true);
     RelayoutMainPanes();
@@ -153,9 +197,13 @@ void MainFrame::ReattachLogPane() {
         return;
     }
     log_view_->AttachTo(log_host_, log_host_sizer_);
-    log_host_->Show(show_log_);
     UpdateDetachButton(log_detach_btn_, log_host_, false);
-    RelayoutMainPanes();
+    if (show_log_) {
+        SetLoggingVisible(true);
+    } else {
+        log_host_->Hide();
+        RelayoutMainPanes();
+    }
 }
 
 void MainFrame::ToggleLogDetach() {
@@ -310,7 +358,7 @@ void MainFrame::DoMake(bool from_hotkey) {
     }
 
     const SopStep *step = engine_->step_at(engine_->current_index());
-    if (step && step->is_chat_get()) {
+    if (step && step->is_paste_get()) {
         const std::string sid = engine_->current_step_id();
         if (!engine_->is_complete(sid)) {
             if (!RunAgentFlow(*step)) {
@@ -417,7 +465,7 @@ void MainFrame::OnExecute(wxCommandEvent &) {
         return;
     }
     const SopStep *step = engine_->step_at(engine_->current_index());
-    if (step && (step->is_chat_get() || step->is_code() || step->is_prompt_copy())) {
+    if (step && (step->is_paste_get() || step->is_code() || step->is_prompt_copy())) {
         DoCopy();
         return;
     }
@@ -459,6 +507,47 @@ void MainFrame::OnGraphDetachedClose(wxCloseEvent &evt) {
 void MainFrame::OnToggleGraph(wxCommandEvent &) { SetGraphVisible(!show_graph_); }
 
 void MainFrame::OnToggleLog(wxCommandEvent &) { SetLoggingVisible(!show_log_); }
+
+void MainFrame::SetDesignMode(bool enabled) {
+    design_mode_ = enabled;
+    if (view_menu_) {
+        view_menu_->Check(ID_DESIGN_MODE, enabled);
+    }
+    if (graph_) {
+        graph_->SetDesignMode(enabled);
+    }
+    SetStatusBarMessage(enabled ? wxString::FromUTF8("Design mode on — drag nodes to rearrange.")
+                                : wxString::FromUTF8("Design mode off — auto layout restored."));
+}
+
+void MainFrame::OnToggleDesignMode(wxCommandEvent &) { SetDesignMode(!design_mode_); }
+
+void MainFrame::RevealAllHiddenNodes() {
+    if (graph_) {
+        graph_->RevealAllHidden();
+    }
+}
+
+void MainFrame::OnRevealHidden(wxCommandEvent &) { RevealAllHiddenNodes(); }
+
+void MainFrame::OnGraphSashChanging(wxSplitterEvent &evt) {
+    if (ignore_graph_sash_event_) {
+        return;
+    }
+    /* Live drag only — ignore layout-induced sash moves during window resize. */
+    if (evt.GetSashPosition() > 0) {
+        graph_split_sash_ = evt.GetSashPosition();
+    }
+}
+
+void MainFrame::OnGraphSashChanged(wxSplitterEvent &evt) {
+    if (ignore_graph_sash_event_) {
+        return;
+    }
+    if (evt.GetSashPosition() > 0) {
+        graph_split_sash_ = evt.GetSashPosition();
+    }
+}
 
 void MainFrame::OnEngineUpdate() {
     engine_->poll_completion();
@@ -556,6 +645,147 @@ void MainFrame::SyncLanguageMenu() {
     lang_menu_->Check(id, true);
 }
 
+std::string MainFrame::ConfigLabelLocale() const {
+    const std::string name = std::filesystem::path(engine_->options().sop_dir).filename().string();
+    return name == "default" ? "" : name;
+}
+
+void MainFrame::RebuildConfigMenu() {
+    if (!config_menu_) {
+        return;
+    }
+    while (config_menu_->GetMenuItemCount() > 0) {
+        config_menu_->Destroy(config_menu_->FindItemByPosition(0));
+    }
+    config_enum_names_.clear();
+    config_bit_names_.clear();
+
+    const SopSuiteSchema &schema = engine_->suite_schema();
+    const std::string loc = ConfigLabelLocale();
+    if (schema.empty()) {
+        auto *item = config_menu_->Append(wxID_ANY, wxString::FromUTF8("(no suite schema)"));
+        item->Enable(false);
+        return;
+    }
+
+    int ei = 0;
+    for (const auto &kv : schema.enums) {
+        if (ei >= 32) {
+            break;
+        }
+        config_enum_names_.push_back(kv.first);
+        auto *sub = new wxMenu();
+        const auto cit = engine_->suite_config().enums.find(kv.first);
+        const std::string cur = cit != engine_->suite_config().enums.end() ? cit->second : "";
+        for (size_t vi = 0; vi < kv.second.size() && vi < static_cast<size_t>(ID_CONFIG_ENUM_STRIDE); vi++) {
+            const std::string &val = kv.second[vi];
+            const int id = ID_CONFIG_ENUM_BASE + ei * ID_CONFIG_ENUM_STRIDE + static_cast<int>(vi);
+            auto *ri = sub->AppendRadioItem(id, wxString::FromUTF8(suite_label(schema, val, loc)));
+            if (val == cur) {
+                ri->Check(true);
+            }
+        }
+        config_menu_->AppendSubMenu(sub, wxString::FromUTF8(suite_label(schema, kv.first, loc)));
+        ei++;
+    }
+    if (!schema.enums.empty() && !schema.bits.empty()) {
+        config_menu_->AppendSeparator();
+    }
+    int bi = 0;
+    for (const std::string &bit : schema.bits) {
+        if (bi >= 64) {
+            break;
+        }
+        config_bit_names_.push_back(bit);
+        const int id = ID_CONFIG_BIT_BASE + bi;
+        auto *ci = config_menu_->AppendCheckItem(id, wxString::FromUTF8(suite_label(schema, bit, loc)));
+        const auto it = engine_->suite_config().bits.find(bit);
+        ci->Check(it != engine_->suite_config().bits.end() && it->second);
+        bi++;
+    }
+    config_menu_->AppendSeparator();
+    config_menu_->Append(ID_CONFIG_RESET, wxString::FromUTF8("Reset to defaults"));
+}
+
+void MainFrame::SyncConfigMenu() {
+    if (!config_menu_ || (config_enum_names_.empty() && config_bit_names_.empty())) {
+        RebuildConfigMenu();
+        return;
+    }
+    const SopConfigState &cfg = engine_->suite_config();
+    const SopSuiteSchema &schema = engine_->suite_schema();
+    for (size_t ei = 0; ei < config_enum_names_.size(); ei++) {
+        const std::string &ename = config_enum_names_[ei];
+        const auto eit = schema.enums.find(ename);
+        if (eit == schema.enums.end()) {
+            continue;
+        }
+        const auto cit = cfg.enums.find(ename);
+        const std::string cur = cit != cfg.enums.end() ? cit->second : "";
+        for (size_t vi = 0; vi < eit->second.size(); vi++) {
+            const int id = ID_CONFIG_ENUM_BASE + static_cast<int>(ei) * ID_CONFIG_ENUM_STRIDE +
+                           static_cast<int>(vi);
+            wxMenuItem *item = config_menu_->FindItem(id);
+            if (item) {
+                item->Check(eit->second[vi] == cur);
+            }
+        }
+    }
+    for (size_t bi = 0; bi < config_bit_names_.size(); bi++) {
+        const int id = ID_CONFIG_BIT_BASE + static_cast<int>(bi);
+        wxMenuItem *item = config_menu_->FindItem(id);
+        if (!item) {
+            continue;
+        }
+        const auto it = cfg.bits.find(config_bit_names_[bi]);
+        item->Check(it != cfg.bits.end() && it->second);
+    }
+}
+
+void MainFrame::OnConfigEnum(wxCommandEvent &evt) {
+    const int id = evt.GetId();
+    const int off = id - ID_CONFIG_ENUM_BASE;
+    if (off < 0) {
+        return;
+    }
+    const int ei = off / ID_CONFIG_ENUM_STRIDE;
+    const int vi = off % ID_CONFIG_ENUM_STRIDE;
+    if (ei < 0 || ei >= static_cast<int>(config_enum_names_.size())) {
+        return;
+    }
+    const std::string &ename = config_enum_names_[static_cast<size_t>(ei)];
+    const auto eit = engine_->suite_schema().enums.find(ename);
+    if (eit == engine_->suite_schema().enums.end() || vi < 0 ||
+        vi >= static_cast<int>(eit->second.size())) {
+        return;
+    }
+    engine_->set_suite_enum(ename, eit->second[static_cast<size_t>(vi)]);
+    graph_layout_dirty_ = true;
+    RefreshAll();
+    SyncConfigMenu();
+}
+
+void MainFrame::OnConfigBit(wxCommandEvent &evt) {
+    const int id = evt.GetId();
+    const int bi = id - ID_CONFIG_BIT_BASE;
+    if (bi < 0 || bi >= static_cast<int>(config_bit_names_.size())) {
+        return;
+    }
+    const bool on = evt.IsChecked();
+    engine_->set_suite_bit(config_bit_names_[static_cast<size_t>(bi)], on);
+    graph_layout_dirty_ = true;
+    RefreshAll();
+    SyncConfigMenu();
+}
+
+void MainFrame::OnConfigReset(wxCommandEvent &) {
+    engine_->reset_suite_config_defaults();
+    graph_layout_dirty_ = true;
+    RefreshAll();
+    SyncConfigMenu();
+    SetStatusBarMessage(wxString::FromUTF8("Suite config reset to defaults."), true);
+}
+
 void MainFrame::SwitchLanguagePack(const std::string &lang) {
 #ifdef SOURCE_ROOT
     const std::string source_root = SOURCE_ROOT;
@@ -589,6 +819,7 @@ void MainFrame::SwitchLanguagePack(const std::string &lang) {
     RefreshAll();
     RefreshSuiteBadge();
     SyncLanguageMenu();
+    RebuildConfigMenu();
     SetStatusBarMessage(wxString::Format(wxString::FromUTF8("Switched suite branch to %s."),
                                          wxString::FromUTF8(std::filesystem::path(pack).filename().string())),
                         true);

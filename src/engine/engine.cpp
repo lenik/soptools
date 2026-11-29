@@ -34,6 +34,58 @@ namespace fs = std::filesystem;
 
 SopEngine::SopEngine(SopRuntimeOptions opts) : opts_(std::move(opts)) {}
 
+void SopEngine::apply_suite_config() {
+    /* Enablement from Require-* + Select exclusivity (variant is sort-only). */
+    for (const auto &kv : def_.steps) {
+        if (!step_satisfies_config(kv.second.require, config_)) {
+            excluded_steps_[kv.first] = true;
+        }
+    }
+    for (const auto &kv : def_.branch_groups) {
+        if (kv.second.step_ids.size() <= 1) {
+            continue;
+        }
+        std::vector<std::string> candidates;
+        for (const std::string &id : kv.second.step_ids) {
+            if (step_satisfies_config(def_.steps.at(id).require, config_)) {
+                candidates.push_back(id);
+            } else {
+                excluded_steps_[id] = true;
+            }
+        }
+        if (kv.second.kind != SopBranchKind::Select) {
+            for (const std::string &id : candidates) {
+                excluded_steps_[id] = false;
+            }
+            continue;
+        }
+        std::string chosen;
+        const auto ait = active_branches_.find(kv.first);
+        if (ait != active_branches_.end()) {
+            for (const std::string &id : candidates) {
+                if (id == ait->second) {
+                    chosen = id;
+                    break;
+                }
+            }
+        }
+        if (chosen.empty() && !candidates.empty()) {
+            chosen = candidates.front();
+        }
+        if (!chosen.empty()) {
+            active_branches_[kv.first] = chosen;
+        }
+        for (const std::string &id : kv.second.step_ids) {
+            if (!step_satisfies_config(def_.steps.at(id).require, config_)) {
+                excluded_steps_[id] = true;
+            } else {
+                excluded_steps_[id] = (id != chosen);
+            }
+        }
+    }
+    refresh_step_order();
+}
+
 void SopEngine::reset_session_defaults() {
     active_branches_.clear();
     excluded_steps_.clear();
@@ -55,34 +107,50 @@ void SopEngine::reset_session_defaults() {
             step.status = SopStepStatus::Pending;
         }
     }
-    for (const auto &kv : def_.branch_groups) {
-        if (kv.second.step_ids.size() <= 1) {
-            continue;
-        }
-        for (const std::string &id : kv.second.step_ids) {
-            if (!def_.steps.at(id).is_alt_branch()) {
-                active_branches_[kv.first] = id;
-                break;
-            }
-        }
-        if (!active_branches_.count(kv.first)) {
-            active_branches_[kv.first] = kv.second.step_ids.front();
-        }
-    }
-    for (const auto &kv : def_.branch_groups) {
-        if (kv.second.kind != SopBranchKind::Select || kv.second.step_ids.size() <= 1) {
-            continue;
-        }
-        const auto ait = active_branches_.find(kv.first);
-        const std::string active = ait != active_branches_.end() ? ait->second : kv.second.step_ids.front();
-        for (const std::string &id : kv.second.step_ids) {
-            excluded_steps_[id] = (id != active);
-        }
-    }
-    refresh_step_order();
+    config_ = suite_config_defaults(schema_);
+    apply_suite_config();
     for (auto &kv : def_.steps) {
         update_step_status(kv.second);
     }
+}
+
+void SopEngine::set_suite_enum(const std::string &name, const std::string &value) {
+    if (!schema_.enums.count(name)) {
+        return;
+    }
+    config_.enums[name] = value;
+    apply_suite_config();
+    persist_project_status();
+    notify_changed();
+}
+
+void SopEngine::set_suite_bit(const std::string &name, bool on) {
+    bool known = false;
+    for (const std::string &b : schema_.bits) {
+        if (b == name) {
+            known = true;
+            break;
+        }
+    }
+    if (!known) {
+        return;
+    }
+    config_.bits[name] = on;
+    apply_suite_config();
+    persist_project_status();
+    notify_changed();
+}
+
+void SopEngine::reset_suite_config_defaults() {
+    config_ = suite_config_defaults(schema_);
+    apply_suite_config();
+    persist_project_status();
+    notify_changed();
+}
+
+void SopEngine::replace_suite_config(const SopConfigState &cfg) {
+    config_ = cfg;
+    apply_suite_config();
 }
 
 bool SopEngine::load_sop() {
@@ -91,12 +159,18 @@ bool SopEngine::load_sop() {
         log(0, "no SOP steps found in " + opts_.sop_dir);
         return false;
     }
+    std::string schema_err;
+    schema_ = load_suite_schema(suite_schema_path_for_sop_dir(opts_.sop_dir), &schema_err);
+    if (!schema_err.empty() && schema_.empty()) {
+        log(1, "suite schema: " + schema_err);
+    }
     begin_status_load();
     reset_session_defaults();
     std::string config_error;
     if (!load_project_config(*this, &config_error)) {
         log(0, "project status: " + config_error);
     }
+    apply_suite_config();
     end_status_load();
     log(1, "loaded " + std::to_string(def_.steps.size()) + " SOP steps from " + opts_.sop_dir);
     log(1, "project directory: " + opts_.project_dir);
@@ -176,6 +250,10 @@ bool SopEngine::activate_branch(int seq, const std::string &step_id) {
         return false;
     }
     if (!def_.steps.count(step_id)) {
+        return false;
+    }
+    if (!step_satisfies_config(def_.steps.at(step_id).require, config_)) {
+        log(0, "cannot activate " + step_id + ": suite config requirements not met");
         return false;
     }
     set_step_excluded(step_id, false);

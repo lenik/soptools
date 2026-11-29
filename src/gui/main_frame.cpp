@@ -60,6 +60,7 @@ MainFrame::MainFrame(SopEngine *engine)
         graph_->SetSelectedStep(step_id);
         PreviewStep(step_id);
     });
+    graph_->SetJoinSelectHandler([this](const SopGraphJoin &join) { PreviewJoin(join); });
     graph_->SetMoveToHandler([this](const std::string &step_id, size_t path_index) {
         engine_->set_current_index(path_index);
         RefreshAll();
@@ -79,8 +80,11 @@ MainFrame::MainFrame(SopEngine *engine)
     });
     graph_->SetBranchActivateHandler([this](int seq, const std::string &step_id) {
         if (engine_->activate_branch(seq, step_id)) {
+            /* Preview first so RefreshAll / deferred OnEngineUpdate keep it. */
+            PreviewStep(step_id);
             graph_layout_dirty_ = true;
             RefreshAll();
+            graph_->SetSelectedStep(step_id);
             SetStatusBarMessage(wxString::Format(wxString::FromUTF8("Activated branch %s (seq %d)."),
                                                  wxString::FromUTF8(step_id), seq),
                                 true);
@@ -146,14 +150,20 @@ void MainFrame::CreateMenu() {
 
     view_menu_ = new wxMenu();
     AppendIconCheckItem(view_menu_, ID_SHOW_GRAPH, wxString::FromUTF8("Toggle &Graph\tF2"), wxART_REPORT_VIEW);
-    AppendIconCheckItem(view_menu_, ID_SHOW_LOG, wxString::FromUTF8("Toggle &Loggings\tCtrl-L"), wxART_NORMAL_FILE);
+    AppendIconCheckItem(view_menu_, ID_SHOW_LOG, wxString::FromUTF8("Toggle &Loggings\tCtrl-;"), wxART_NORMAL_FILE);
+    AppendIconCheckItem(view_menu_, ID_DESIGN_MODE, wxString::FromUTF8("&Design mode\tCtrl-L"), wxART_TIP);
+    AppendIconMenuItem(view_menu_, ID_REVEAL_HIDDEN, wxString::FromUTF8("&Reveal all hidden nodes"),
+                       wxART_FIND);
     view_menu_->Check(ID_SHOW_GRAPH, true);
+    view_menu_->Check(ID_DESIGN_MODE, false);
     view_menu_->AppendSeparator();
     lang_menu_ = new wxMenu();
     lang_menu_->AppendRadioItem(ID_LANG_EN, wxString::FromUTF8("&English"));
     lang_menu_->AppendRadioItem(ID_LANG_ZH_CN, wxString::FromUTF8("简体中文 (&Chinese)"));
     lang_menu_->AppendRadioItem(ID_LANG_JA, wxString::FromUTF8("&Japanese (日本語)"));
     view_menu_->AppendSubMenu(lang_menu_, wxString::FromUTF8("&Language"));
+
+    config_menu_ = new wxMenu();
 
     auto *help_menu = new wxMenu();
     AppendIconMenuItem(help_menu, ID_HELP_SHORTCUTS, wxString::FromUTF8("&Keyboard Shortcuts\tF1"), wxART_HELP);
@@ -162,11 +172,13 @@ void MainFrame::CreateMenu() {
     AppendIconMenuItem(help_menu, ID_HELP_ABOUT, wxString::FromUTF8("&About"), wxART_INFORMATION);
 
     menu_bar->Append(file_menu, wxString::FromUTF8("&File"));
+    menu_bar->Append(config_menu_, wxString::FromUTF8("&Config"));
     menu_bar->Append(procedure_menu, wxString::FromUTF8("&Procedure"));
     menu_bar->Append(view_menu_, wxString::FromUTF8("&View"));
     menu_bar->Append(help_menu, wxString::FromUTF8("&Help"));
     SetMenuBar(menu_bar);
     SyncLanguageMenu();
+    RebuildConfigMenu();
 
     Bind(wxEVT_MENU, &MainFrame::OnOpenProject, this, ID_OPEN_PROJECT);
     Bind(wxEVT_MENU, &MainFrame::OnSaveProject, this, ID_SAVE_PROJECT);
@@ -180,6 +192,8 @@ void MainFrame::CreateMenu() {
     Bind(wxEVT_MENU, &MainFrame::OnQuit, this, wxID_EXIT);
     Bind(wxEVT_MENU, &MainFrame::OnToggleGraph, this, ID_SHOW_GRAPH);
     Bind(wxEVT_MENU, &MainFrame::OnToggleLog, this, ID_SHOW_LOG);
+    Bind(wxEVT_MENU, &MainFrame::OnToggleDesignMode, this, ID_DESIGN_MODE);
+    Bind(wxEVT_MENU, &MainFrame::OnRevealHidden, this, ID_REVEAL_HIDDEN);
     Bind(wxEVT_MENU, &MainFrame::OnExecute, this, ID_EXECUTE);
     Bind(wxEVT_MENU, &MainFrame::OnCopy, this, ID_COPY);
     Bind(wxEVT_MENU, &MainFrame::OnStartResume, this, ID_START_RESUME);
@@ -189,6 +203,10 @@ void MainFrame::CreateMenu() {
     Bind(wxEVT_MENU, &MainFrame::OnHelpLicense, this, ID_HELP_LICENSE);
     Bind(wxEVT_MENU, &MainFrame::OnHelpAbout, this, ID_HELP_ABOUT);
     Bind(wxEVT_MENU, &MainFrame::OnLanguagePack, this, ID_LANG_EN, ID_LANG_JA);
+    Bind(wxEVT_MENU, &MainFrame::OnConfigReset, this, ID_CONFIG_RESET);
+    Bind(wxEVT_MENU, &MainFrame::OnConfigEnum, this, ID_CONFIG_ENUM_BASE,
+         ID_CONFIG_ENUM_BASE + 32 * ID_CONFIG_ENUM_STRIDE - 1);
+    Bind(wxEVT_MENU, &MainFrame::OnConfigBit, this, ID_CONFIG_BIT_BASE, ID_CONFIG_BIT_BASE + 63);
 }
 
 void MainFrame::CreateAppToolBar() {
@@ -234,7 +252,7 @@ void MainFrame::CreateAppToolBar() {
 }
 
 void MainFrame::SetupAccelerators() {
-    wxAcceleratorEntry entries[11];
+    wxAcceleratorEntry entries[12];
     entries[0].Set(wxACCEL_CTRL, static_cast<int>('O'), ID_OPEN_PROJECT);
     entries[1].Set(wxACCEL_CTRL, static_cast<int>('S'), ID_SAVE_PROJECT);
     entries[2].Set(wxACCEL_CTRL, static_cast<int>('U'), ID_LOAD_SOP);
@@ -245,8 +263,9 @@ void MainFrame::SetupAccelerators() {
     entries[7].Set(wxACCEL_NORMAL, WXK_F8, ID_PAUSE);
     entries[8].Set(wxACCEL_NORMAL, WXK_F1, ID_HELP_SHORTCUTS);
     entries[9].Set(wxACCEL_NORMAL, WXK_F2, ID_SHOW_GRAPH);
-    entries[10].Set(wxACCEL_CTRL, static_cast<int>('L'), ID_SHOW_LOG);
-    wxAcceleratorTable accel(11, entries);
+    entries[10].Set(wxACCEL_CTRL, static_cast<int>(';'), ID_SHOW_LOG);
+    entries[11].Set(wxACCEL_CTRL, static_cast<int>('L'), ID_DESIGN_MODE);
+    wxAcceleratorTable accel(12, entries);
     SetAcceleratorTable(accel);
 }
 
@@ -283,7 +302,9 @@ void MainFrame::CreateUi() {
     splitter_ = new wxSplitterWindow(content_panel_, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                      wxSP_LIVE_UPDATE | wxSP_3D);
     splitter_->SetMinimumPaneSize(80);
-    splitter_->SetSashGravity(0.0);
+    splitter_->SetSashGravity(0.0); /* keep graph height when the frame grows/shrinks */
+    splitter_->Bind(wxEVT_SPLITTER_SASH_POS_CHANGING, &MainFrame::OnGraphSashChanging, this);
+    splitter_->Bind(wxEVT_SPLITTER_SASH_POS_CHANGED, &MainFrame::OnGraphSashChanged, this);
 
     graph_pane_ = new wxPanel(splitter_, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxCLIP_CHILDREN);
     graph_pane_->SetBackgroundColour(ios_bg());
@@ -299,17 +320,26 @@ void MainFrame::CreateUi() {
     main_pane_->SetBackgroundColour(ios_bg());
     auto *main_sizer = new wxBoxSizer(wxVERTICAL);
 
+    work_splitter_ = new wxSplitterWindow(main_pane_, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                          wxSP_LIVE_UPDATE | wxSP_3D);
+    work_splitter_->SetMinimumPaneSize(120);
+    work_splitter_->SetSashGravity(1.0); /* keep log width when resizing */
+
+    detail_pane_ = new wxPanel(work_splitter_);
+    detail_pane_->SetBackgroundColour(ios_bg());
+    auto *detail_sizer = new wxBoxSizer(wxVERTICAL);
+
     auto *progress_row = new wxBoxSizer(wxHORIZONTAL);
-    progress_gauge_ = new wxGauge(main_pane_, wxID_ANY, 100, wxDefaultPosition, wxSize(-1, 10));
+    progress_gauge_ = new wxGauge(detail_pane_, wxID_ANY, 100, wxDefaultPosition, wxSize(-1, 10));
     progress_gauge_->SetValue(0);
     progress_gauge_->SetBackgroundColour(ios_bg());
-    progress_label_ = new wxStaticText(main_pane_, wxID_ANY, wxString::FromUTF8("0 / 0"));
+    progress_label_ = new wxStaticText(detail_pane_, wxID_ANY, wxString::FromUTF8("0 / 0"));
     progress_label_->SetForegroundColour(ios_muted());
     progress_row->Add(progress_gauge_, 1, wxEXPAND | wxRIGHT, 10);
     progress_row->Add(progress_label_, 0, wxALIGN_CENTER_VERTICAL);
-    main_sizer->Add(progress_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 12);
+    detail_sizer->Add(progress_row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 12);
 
-    auto *header = MakeCard(main_pane_);
+    auto *header = MakeCard(detail_pane_);
     auto *header_sizer = new wxBoxSizer(wxHORIZONTAL);
     role_icon_ = new wxStaticBitmap(header, wxID_ANY, role_icon(SopStep{}, wxSize(28, 28)));
     role_label_ = new wxStaticText(header, wxID_ANY, wxString::FromUTF8("Role"));
@@ -332,9 +362,9 @@ void MainFrame::CreateUi() {
     header_sizer->Add(text_col, 1, wxEXPAND);
     header_sizer->Add(status_label_, 0, wxALIGN_CENTER_VERTICAL | wxALL, 14);
     header->SetSizer(header_sizer);
-    main_sizer->Add(header, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 12);
+    detail_sizer->Add(header, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 12);
 
-    auto *content = MakeCard(main_pane_);
+    auto *content = MakeCard(detail_pane_);
     auto *content_sizer = new wxBoxSizer(wxVERTICAL);
     body_view_ = new wxTextCtrl(content, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize,
                                 wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH2 | wxBORDER_NONE);
@@ -345,9 +375,10 @@ void MainFrame::CreateUi() {
     content_sizer->Add(body_view_, 1, wxEXPAND | wxALL, 12);
 
     content->SetSizer(content_sizer);
-    main_sizer->Add(content, 1, wxEXPAND | wxALL, 12);
+    detail_sizer->Add(content, 1, wxEXPAND | wxALL, 12);
+    detail_pane_->SetSizer(detail_sizer);
 
-    log_host_ = new wxPanel(main_pane_);
+    log_host_ = new wxPanel(work_splitter_);
     log_host_->SetBackgroundColour(ios_bg());
     log_host_sizer_ = new wxBoxSizer(wxVERTICAL);
     log_host_sizer_->Add(MakePaneHeader(log_host_, &log_detach_btn_, [this]() { ToggleLogDetach(); }), 0,
@@ -357,8 +388,10 @@ void MainFrame::CreateUi() {
     log_host_sizer_->Add(log_view_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 12);
     log_host_->SetSizer(log_host_sizer_);
     log_host_->Hide();
-    main_sizer->Add(log_host_, 0, wxEXPAND);
 
+    /* Start unsplit — detail fills; log opens as the right pane on demand. */
+    work_splitter_->Initialize(detail_pane_);
+    main_sizer->Add(work_splitter_, 1, wxEXPAND);
     main_pane_->SetSizer(main_sizer);
     splitter_->SplitHorizontally(graph_pane_, main_pane_, graph_split_sash_);
     root->Add(splitter_, 1, wxEXPAND | wxALL, 8);

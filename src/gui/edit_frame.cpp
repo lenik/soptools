@@ -80,6 +80,7 @@ public:
         role_->Append(wxString::FromUTF8("shell"));
         role_->Append(wxString::FromUTF8("chat"));
         role_->Append(wxString::FromUTF8("code"));
+        role_->Append(wxString::FromUTF8("figm"));
         role_->SetSelection(1);
         meta->Add(role_, 0, wxRIGHT, 12);
         meta->Add(new wxStaticText(right, wxID_ANY, wxString::FromUTF8("ext")), 0,
@@ -144,6 +145,8 @@ private:
             role_->SetSelection(0);
         } else if (s.role_slug == "code" || s.role_slug == "codex") {
             role_->SetSelection(2);
+        } else if (s.role_slug == "figm" || s.role_slug == "figma") {
+            role_->SetSelection(3);
         } else {
             role_->SetSelection(1);
         }
@@ -226,7 +229,15 @@ private:
         s.seq = seq_->GetValue();
         s.variant = variant_->GetSelection() == 1 ? 'z' : 'a';
         const int ri = role_->GetSelection();
-        s.role_slug = ri == 0 ? "shell" : (ri == 2 ? "code" : "chat");
+        if (ri == 0) {
+            s.role_slug = "shell";
+        } else if (ri == 2) {
+            s.role_slug = "code";
+        } else if (ri == 3) {
+            s.role_slug = "figm";
+        } else {
+            s.role_slug = "chat";
+        }
         s.role = parse_role_slug(s.role_slug);
         const int ei = ext_->GetSelection();
         s.extension = ei == 1 ? "get" : (ei == 2 ? "sh" : "md");

@@ -5,13 +5,13 @@
 wxWidgets 图形界面（`sopwin`）或控制台中跟踪分支选择与进度。
 
 默认 SOP 套件用于构建 **WorldMan** 模块（web + backend + 可选 mobile）；web 可来自
-Figma Make 或原生代理创建（共用布局 `005`；`010` 变体）。语言分支：`default`
-（英文）、`zh_CN`、`ja`。
+Figma Make 或 Codex（`001a` / `004` / `007z`；`010` 变体）。
+语言分支：`default`（英文）、`zh_CN`、`ja`。
 
 ## 功能
 
 - **SOP 套件** — 位于 `suite/<名称>/<分支>/`，步骤支持 `a`/`z` 与角色
-  `shell`/`chat`/`code`（兼容旧名 `gpt`/`codex`）
+  `shell`/`chat`/`code`/`figm`（兼容旧名 `gpt`/`codex`/`figma`）
 - **图形界面（`sopwin`）** — 流程图、步骤预览、Use… / Open… / Make /
   Execute·Get·Code / Run / Pause / Stop / Exit、可拆出的图与日志面板、状态栏反馈
 - **子命令** — `open`（默认）、`run`、`sopdlg`（`copydlg` 别名）、`edit`、`version`
@@ -19,7 +19,8 @@ Figma Make 或原生代理创建（共用布局 `005`；`010` 变体）。语言
   `sopwin sopdlg`（fork 伪代理；主窗口保持可用并 busy 禁用部分控件）
 - **Chat `.get` 流程** — 代理复制提示并采集回复；Save-As、Append-To（拖放匹配合并）、多分段、可选保存后选择
 - **Markdown 交互** — `\response`（最近一次 chat 输出）、`<select>` 运行前选择、
-  `<optional>` 运行前是否纳入
+  `<optional>` 运行前是否纳入、`<input>` 运行前自由文本；YAML/`# parent:` 短 id
+  连边（多父 join hub）
 - **Shell 步骤** — 在项目目录执行，扩展 `PATH`，经进度 FIFO 驱动进度条
 - **持久化** — 位置与排除项写入项目 `sop/status`
 - **语言 / 分支** — `LANG` 选择套件分支；**查看 → 语言** 在当前套件内切换
@@ -140,12 +141,12 @@ GUI **查看 → 语言** 在当前套件内切换 `default` / `zh_CN` / `ja`（
 <seq><variant>.<_padded_role>.<title>.(md|sh|get)
 ```
 
-例：`005a._shell.refactor_figma.sh`、`020a.__chat.create_prd.get`、
+例：`004a._shell.ensure_layout.sh`、`020a.__chat.create_prd.get`、
 `060a.__code.implement_backend.md`。
 
 - **seq** — 三位序号，分支共享
 - **variant** — `a` 默认，`z` 备选
-- **role** — 前导下划线仅为对齐；有效角色为 `shell` / `chat` / `code`
+- **role** — 前导下划线仅为对齐；有效角色为 `shell` / `chat` / `code` / `figm`
 
 各分支 `suite/worldman/{default,zh_CN,ja}/README.md` 有 WorldMan 架构、chat
 头字段与 shell 进度说明。

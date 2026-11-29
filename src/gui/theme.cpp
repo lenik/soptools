@@ -29,6 +29,9 @@ wxBitmap role_icon(const SopStep &step, const wxSize &size) {
     case SopRole::Chat:
         art = wxART_TIP;
         break;
+    case SopRole::Figm:
+        art = wxART_LIST_VIEW;
+        break;
     case SopRole::Code:
     case SopRole::AltCode:
         art = wxART_CDROM;
@@ -124,6 +127,19 @@ wxString status_bar_text(const SopStep *step, SopEngine *engine) {
             default:
                 return wxString::FromUTF8(
                     "Make/Get runs the chat agent (default: sopwin sopdlg --paste).");
+            }
+        }
+        if (step->is_figm_get()) {
+            switch (step->status) {
+            case SopStepStatus::Complete:
+                return wxString::FromUTF8("Step completed.");
+            case SopStepStatus::Waiting:
+                return wxString::FromUTF8(
+                    "Paste any Figma Make notes in the dialog, then Save — or export the app "
+                    "into the project and Make again.");
+            default:
+                return wxString::FromUTF8(
+                    "Make/Get runs the Figm agent (default: sopwin sopdlg --paste for Figma Make).");
             }
         }
         if (step->is_codex()) {

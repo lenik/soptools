@@ -8,6 +8,8 @@ constexpr int ID_MAKE = wxID_HIGHEST + 2;
 constexpr int ID_EXECUTE = wxID_HIGHEST + 3;
 constexpr int ID_SHOW_LOG = wxID_HIGHEST + 7;
 constexpr int ID_SHOW_GRAPH = wxID_HIGHEST + 8;
+constexpr int ID_DESIGN_MODE = wxID_HIGHEST + 9;
+constexpr int ID_REVEAL_HIDDEN = wxID_HIGHEST + 10;
 constexpr int ID_PAUSE = wxID_HIGHEST + 11;
 constexpr int ID_START_RESUME = wxID_HIGHEST + 12;
 constexpr int ID_COPY = wxID_HIGHEST + 13;
@@ -25,5 +27,10 @@ constexpr int ID_STOP = wxID_HIGHEST + 24;
 constexpr int ID_BATCH_MODE = wxID_HIGHEST + 25;
 constexpr int ID_HOTKEY_BACK = wxID_HIGHEST + 26;
 constexpr int ID_HOTKEY_MAKE = wxID_HIGHEST + 27;
+constexpr int ID_CONFIG_RESET = wxID_HIGHEST + 28;
+/* Dynamic Config menu: ID_CONFIG_ENUM_BASE + enum_index * 64 + value_index */
+constexpr int ID_CONFIG_ENUM_BASE = wxID_HIGHEST + 200;
+constexpr int ID_CONFIG_ENUM_STRIDE = 64;
+constexpr int ID_CONFIG_BIT_BASE = wxID_HIGHEST + 2000;
 
 #endif /* GUI_COMMAND_IDS_HPP */
