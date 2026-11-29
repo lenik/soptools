@@ -1,0 +1,27 @@
+{
+    "enums": {
+        "color": [ "red", "green", "blue" ]
+    },
+
+    "bits": [ "use-figma" ],
+
+    "%default": {
+        "use-figma": true
+    },
+
+    "%label": {
+        "color": "Color",
+        "red": "Red",
+        "green": "Green",
+        "blue": "Blue",
+        "use-figma": "Use Figma in the process"
+    },
+
+    "%label.zh_CN": {
+        "color": "颜色",
+        "red": "红色",
+        "green": "绿色",
+        "blue": "蓝色",
+        "use-figma": "在过程中使用 Figma"
+    }
+}

@@ -11,16 +11,16 @@ Discard: vim: set ft=markdown :
 - `prisma/schema.prisma`
 - `sop/design-inventory.md` 中的 mock/demo 来源（若存在）
 - `web/` 的 mocks/fixtures
-- `sop/figma-archive/`（若存在）
+- `sop/` 下若有归档的 UI 脚手架也一并看
 - 对照真实 demo 与测试场景的产品模型
 
-**优先提取**已有 Figma/web demo 的名称、分类、媒体与行形态写入 seed 行，而不是发明一套更薄的“干净”数据集。保持 **media ↔ text 配对**（不要把 Figma 图片配到另一条标题/说明上）。为 TUC/ECS 发明的行只允许作为增量，且必须标注。
+**优先提取**已有 web demo / mock 的名称、分类、媒体与行形态写入 seed 行，而不是发明一套更薄的“干净”数据集。保持 **media ↔ text 配对**（不要把 demo 图片配到另一条标题/说明上）。为 TUC/ECS 发明的行只允许作为增量，且必须标注。
 
 写出 `sop/seed-coverage.md`，包含：
 - 一张表：mock 来源 → 实体 → 示例 → seed 行 →
   `matched` | `seed-enriched` | `figma-suspect` | `schema-blocked` | `missing`
   → media↔text（`ok` / `mismatched` / `n/a`）
-- 对每条非 `matched` 行的 **差异记录**：说明漂移是 Figma/导出问题、有意的 seed 充实，还是 schema 阻塞——**不要**在 seed 里静默“修好”可疑 Figma 数据却不写日志。
+- 对每条非 `matched` 行的 **差异记录**：说明漂移是源 mock 问题、有意的 seed 充实，还是 schema 阻塞——**不要**在 seed 里静默“修好”可疑 mock 数据却不写日志。（`figma-suspect` 为兼容保留的状态 id，含义是「源 mock 可疑」。）
 
 本步不要修改或静默重设计 `schema.prisma`。
 

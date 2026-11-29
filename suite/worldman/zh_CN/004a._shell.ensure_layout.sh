@@ -1,13 +1,14 @@
 #!/bin/bash
-# Ensure the WorldMan monorepo layout (shared by Figma Make and native paths).
+# parent: 001a
+# 确保 WorldMan 单体仓库布局（Figma Make 与 Codex 路径共用）。
 #
-# Figma Make: clean throwaway export tooling, move the UI under web/, create
-# standard package dirs, archive scaffolding, reset .git so agents cannot
-# revert to the raw export.
-# Native: same layout contract — if web/ + sibling dirs already exist (after
-# creating web under the 001 standards), this step mainly seeds sop/themes/
-# and ensures git; it does not invent a Figma archive.
-# Run with cwd = project root (sopwin sets SOP_PROJECT_DIR and PATH).
+# 收纳契约：把其余顶层应用内容挪进 web/，保留 WorldMan 根目录
+# （sop/docs/prisma/backend/web-e2e/mobile/…/docker/…）。
+#
+# Figma Make：另归档导出脚手架，并删除 .git，防止代理回退到原始导出。
+# Codex：在项目根创建前端之后，本步把该应用收进 web/ 并播种 sop/themes/；
+# 若布局已在，主要重播主题并确保 git（不伪造 Figma 归档）。
+# 以项目根为 cwd 运行（sopwin 会设置 SOP_PROJECT_DIR 与 PATH）。
 
 . sop-script
 
@@ -15,10 +16,10 @@ set -euo pipefail
 
 set_progress 5%
 
-# Seed project sop/themes/ from the WorldMan suite attachment.
-# Attachment lives at suite/worldman/themes/ (sibling of language branches).
-# The copy is a project fork (palettes + scripts/generate-theme-css.mjs) that
-# may evolve with the product; 011 generates app CSS from it.
+# 从 WorldMan suite 附件播种项目的 sop/themes/。
+# 附件位于 suite/worldman/themes/（与各语言分支同级）。
+# 拷贝是项目 fork（色板 + scripts/generate-theme-css.mjs），可随产品演进；
+# 011 从中生成应用 CSS。
 seed_sop_themes() {
     local src=""
     if [ -n "${SOP_DIR:-}" ]; then
@@ -37,10 +38,9 @@ seed_sop_themes() {
     sop_log 1 "Seeded project sop/themes/ fork (palettes + generate script) from suite attachment."
 }
 
-# Preserve lightweight Figma / agent scaffolding for inventory hints.
-# The canonical Figma original lives outside this product tree for parallel
-# reference; deleting .git below prevents agents from reverting via git.
-# Product tree should not keep these paths at the root.
+# 保留轻量 Figma / 代理脚手架，供后续清单提示使用。
+# 权威 Figma 原件放在本产品树之外，便于并行对照；下文删除 .git
+# 可防止代理用 git 回退。产品树根目录不应再保留这些路径。
 archive_figma_scaffolding() {
     local dest="sop/figma-archive"
     local moved=0
@@ -48,7 +48,7 @@ archive_figma_scaffolding() {
     for path in .figma src/imports AGENT.md CLAUDE.md; do
         if [ -e "$path" ]; then
             mkdir -p "$dest/$(dirname "$path")"
-            # Replace prior archive copy if re-run on a fresh export tree.
+            # 在全新导出树上重跑时，替换先前归档副本。
             rm -rf "$dest/$path"
             mv "$path" "$dest/$path"
             moved=1
@@ -61,9 +61,9 @@ archive_figma_scaffolding() {
         printf '%s\n' \
             '# Figma export archive' \
             '' \
-            'Preserved by WorldMan step `005` (lightweight scaffolding only).' \
+            'Preserved by WorldMan step `004` (lightweight scaffolding only).' \
             'The canonical Figma original is kept outside this product tree for' \
-            'parallel reference. Step `005` deletes `.git` so agents cannot' \
+            'parallel reference. Step `004` deletes `.git` so agents cannot' \
             'git-revert to the raw export. Use this archive plus the external' \
             'original when writing `sop/design-inventory.md` (010) or recovering' \
             'demo/mock hints for seed (040).' \
@@ -81,15 +81,15 @@ ensure_git_init_commit() {
     fi
     git add -A
     if git diff --cached --quiet; then
-        sop_log 1 "Nothing to commit; skip [sop005]."
+        sop_log 1 "Nothing to commit; skip [sop004]."
         return 0
     fi
     git commit -m "$msg"
-    sop_log 1 "[sop005] commit recorded."
+    sop_log 1 "[sop004] commit recorded."
 }
 
-# Skip if a prior run already produced the WorldMan layout. Re-running would
-# move backend/prisma/sop/… into web/ and destroy the tree.
+# 若先前运行已产出 WorldMan 布局则跳过。重跑会把
+# backend/prisma/sop/… 挪进 web/，毁掉整棵树。
 if [ -d web ] && [ -d backend ] && [ -d prisma ] && [ -d sop ] && [ -d docs ] && {
        [ -f web/package.json ] || [ -d web/src ] ||
            [ -f web/vite.config.ts ] || [ -f web/vite.config.js ] ||
@@ -98,7 +98,7 @@ if [ -d web ] && [ -d backend ] && [ -d prisma ] && [ -d sop ] && [ -d docs ] &&
     seed_sop_themes
     set_progress 80%
     ensure_git_init_commit "$(cat <<'EOF'
-[sop005] ensure layout and themes
+[sop004] ensure layout and themes
 
 - WorldMan layout already present; re-seeded sop/themes/ if needed
 - Ensure git history exists for later [sopNNN] commits
@@ -115,20 +115,19 @@ set_progress 10%
 archive_figma_scaffolding
 set_progress 15%
 
-# Drop any prior .git intentionally.
-# Product history must start at this WorldMan layout commit so agents cannot
-# `git checkout` / reset back to the raw Figma export. The Figma original is
-# kept elsewhere (outside this product tree) for parallel human/agent
-# reference — do not rely on git history inside the project for that.
-# Scaffolding under sop/figma-archive/ is only lightweight export metadata.
+# 故意删除既有 .git。
+# 产品历史必须从本次 WorldMan 布局提交开始，使代理无法
+# `git checkout` / reset 回原始 Figma 导出。Figma 原件保存在别处
+# （本产品树之外），供人/代理并行对照——不要依赖项目内 git 历史。
+# sop/figma-archive/ 下的脚手架仅为轻量导出元数据。
 rm -rf .git
 set_progress 20%
 
 mkdir -p web
 set_progress 25%
 
-# Move remaining top-level export content into web/. Keep WorldMan root dirs
-# (sop/ already holds figma-archive/) at the repository root.
+# 把剩余顶层导出内容挪进 web/。WorldMan 根目录
+# （sop/ 已持有 figma-archive/）留在仓库根。
 shopt -s dotglob nullglob
 keep_at_root='|web|sop|docs|prisma|backend|web-e2e|mobile|mobile-e2e|docker|i-local|i-medium|'
 for entry in * .[!.]* ..?*; do
@@ -140,17 +139,16 @@ for entry in * .[!.]* ..?*; do
 done
 set_progress 45%
 
-# Keep a root .gitignore if the export had one under web/.
+# 若导出在 web/ 下带有 .gitignore，提升到仓库根。
 [ -f web/.gitignore ] && mv web/.gitignore .
 set_progress 55%
 
-# sop/themes/ is a fork of the suite theme attachment (palettes + generate
-# script) for step 011 theming.
+# sop/themes/ 是 suite 主题附件的 fork（色板 + 生成脚本），供步骤 011 主题化使用。
 seed_sop_themes
 set_progress 70%
 
 ensure_git_init_commit "$(cat <<'EOF'
-[sop005] init from Figma export layout
+[sop004] init from Figma export layout
 
 - Move exported UI under web/; create standard WorldMan package dirs
 - Archive Figma scaffolding under sop/figma-archive/ for inventory/seed recovery
@@ -159,9 +157,9 @@ EOF
 )"
 set_progress 100%
 
-# Expected layout after this step:
+# 本步之后的预期布局：
 #   project/{sop,prisma,backend,web,web-e2e,mobile,mobile-e2e,docs,docker,i-local,i-medium,...}
-# The Figma-exported application must live only under web/.
-# Do not move repository-level files back into web/ after this point.
+# Figma 导出的应用必须只住在 web/ 下。
+# 此后不要把仓库级文件再挪回 web/。
 
 sop_log 1 "Figma export refactored under web/; WorldMan layout ready."

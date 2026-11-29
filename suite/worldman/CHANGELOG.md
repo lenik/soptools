@@ -5,6 +5,44 @@ Shipped projects pin the template they ran in `sop/template-version` (written
 by step `010`). Use this file + [`RETROFIT-zh_CN.md`](./RETROFIT-zh_CN.md) to
 self-iterate when the pack moves ahead.
 
+## 2.4.0 — 2026-11-21
+
+- Suite `schema.json` config: bits/enums drive step enablement via
+  `Require-Any` / `Require-None` / `Require-<enum>` (not filename `<var>`).
+- Figma path (`001a`, `010a`): `Require-Any: use-figma`; Codex path (`007z`,
+  `010z`): `Require-None: use-figma`. Default bit `use-figma=true`.
+- Requires sopwin Config menu (enums, bits, Reset to defaults).
+
+## 2.3.0 — 2026-11-20
+
+- Layout step **`005` → `004`**; Codex create moved **`001z` → `007z`** (build
+  under `web/` after layout; use existing `sop/` PRD/TODO).
+- Flow: Figma `001a`→`004a`→`010a`; Codex `004a`→`007z`→`010z`; `010` files
+  declare `parent: 004a, 007z` → synthesized shared `hub1` (only hubs keep
+  multi-parent; `010a`/`010z` reuse the same hub). Hub parents layout vertical.
+- Step attribute `parent:` (short ids `001a`); default = prior seq all vars.
+- `007z` stack default adds Tailwind; trim create-web fluff.
+
+## 2.2.0 — 2026-11-20
+
+- **`001` dual origin:** `001a.__figm.create_web.get` (Figma Make copy/paste)
+  and `001z.__code.create_web.md` (Codex). Both take a **Web creation prompt**
+  via `<input>`; Figma path no longer skips `001`.
+- Wording: **Codex** (not “native AI”); `010z` renamed
+  `organize_codex_web`. Pairing `001a`↔`010a`, `001z`↔`010z`.
+- Requires sopwin: role `figm` + free-text `<input title="…">` interactions.
+
+## 2.1.0 — 2026-11-20
+
+- Native `001`: require a thin product brief (who / 3–7 screens / entities);
+  explicit root allow/deny before scoop; directory **roles** not fixed paths;
+  not SPA-mandated.
+- Shared layout script renamed `005a._shell.ensure_layout.sh` (was
+  `refactor_figma`); scoop contract documented in script comments.
+- README / `010a` / `010z`: front-end roles language; theming applies to both
+  origins; suite table lists `130`/`140`.
+- `040a` chat seed de-Figma’d to match generic `040z` mock wording.
+
 ## 2.0.0 — 2026-11-20
 
 - **Breaking renumber:** former layout step `000` → **`005`** (shared by

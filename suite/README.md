@@ -36,7 +36,7 @@ the Meson build rasterizes 32×32 PNGs into the build dir / install prefix
 ## worldman
 
 Guided construction of a **WorldMan** module (web + backend + optional mobile)
-from Figma Make **or** a native agent-built web (shared `005`; `010` variants).
+from Figma Make **or** Codex (`001a` / `004` / `007z`; `010` variants).
 
 ```text
 suite/worldman/
@@ -56,16 +56,19 @@ Rough coverage (same step ids across branches):
 
 | Seq | Role | Purpose |
 |-----|------|---------|
-| 001 | codex | **Native only:** create front-end at project root (rules inline in the prompt) |
-| 005 | shell | **Shared** layout: scoop app into `web/` + parent dirs (Figma archive when export); seed `sop/themes/`; `[sop005]` |
-| 010 | codex | **Select:** `a` refactor export web **or** `z` organize agent-built web; inventory; root scripts; `[sop010]` |
-| 011 | codex | Optional theming (`extend: previous` → merges into matching `010` variant: `011a`/`011z`) |
+| 001 | figm | Figma Make: Web creation prompt (`figm` copy/paste); exclude on Codex path |
+| 004 | shell | **Shared** `ensure_layout`: monorepo + scoop / themes; `[sop004]`; `parent: 001a` |
+| 007 | code | Codex-only: create front-end under `web/` (prompt + standards + Tailwind); `parent: 004a` |
+| 010 | code | **Select:** `a` refactor Figma **or** `z` organize Codex web; `parent: 004a, 007z` (join hub) |
+| 011 | code | Optional theming (`extend: previous` → `011a`/`011z` into matching `010`) |
 | 020 | gpt/codex | PRD (inventory-backed UI structure) |
 | 030–040 | gpt/codex | Prisma schema + seed (mock extraction + `seed-coverage.md`) |
 | 050–070 | gpt/codex | Backend design / implement / API tests |
 | 080–090 | codex | Web↔backend integrate (seed-coverage gate); API docs |
 | 100 | gpt/codex | Author `web-e2e/workflows.md` |
 | 110–120 | codex | Route smoke + workflow Playwright (120 also merges TUC/NTC/ECS/TODO) |
+| 130 | codex | Interactive-control audit |
+| 140 | codex | Run/fix e2e + residual DB cleanup |
 | 150 | codex | Final coverage audit (inventory + seed + e2e) |
 
 Branch selection: `sopwin` picks `default` / `zh_CN` / `ja` from `LANG` (or

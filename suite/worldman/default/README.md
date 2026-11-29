@@ -1,6 +1,6 @@
 # WorldMan project workflow SOP
 
-This archive is the default SOP for building a **WorldMan** module (webapp with `backend/`, `web/`, optional `mobile/`, and e2e tests). Web may come from **Figma Make** or be created **natively** (agent); shared layout step is `005`, and `010` has matching variants. Steps are independently reusable prompt/command files.
+This archive is the default SOP for building a **WorldMan** module (webapp with `backend/`, `web/`, optional `mobile/`, and e2e tests). Web may come from **Figma Make** (`001a` figm) or **Codex** (`007z` code under `web/` after shared layout `004`). Matching `010` variants join via `parent: 004a, 007z`. Steps are independently reusable prompt/command files.
 
 ## Naming convention
 
@@ -11,10 +11,11 @@ This archive is the default SOP for building a **WorldMan** module (webapp with 
 Examples:
 
 ```text
-001a.__code.web_authoring_standards.md
-005a._shell.refactor_figma.sh
+001a.__figm.create_web.get
+004a._shell.ensure_layout.sh
+007z.__code.create_web.md
 010a.__code.refactor_web.md
-010z.__code.organize_native_web.md
+010z.__code.organize_codex_web.md
 020a.__chat.create_prd.get
 020z.__code.create_prd.md
 050z.__code.prepare_backend_implementation.md
@@ -27,20 +28,21 @@ Variant:
 - `a` — default / preferred branch choice
 - `z` — optional / alternative branch choice
 
-### Web origin (Figma Make vs native)
+### Web origin (Figma Make vs Codex)
 
 | Path | Early steps | `010` |
 |------|-------------|-------|
-| **Figma Make** | Skip `001` → shared `005` (export → layout) | `010a` refactor (+ optional `011a` theme) |
-| **Native** | `001` create front-end at **project root** (rules in the prompt) → shared `005` (scoop into `web/` + parent project) | `010z` organize (+ optional `011z` theme) |
+| **Figma Make** | `001a` (`figm`) Web creation prompt → export at root → shared `004` layout | `010a` refactor (+ optional `011a`); exclude `007z` |
+| **Codex** | shared `004` layout (sop/ ready) → `007z` create under **`web/`** (prompt + standards) | `010z` organize (+ optional `011z`); exclude `001a` |
 
-Step `005` is **shared**. Step `001` is **native-only** (exclude on the Figma path). Optional theming `011a`/`011z` merges into the matching `010` variant.
+Step `004` is **shared**. `010` declares `parent: 004a, 007z` (graph join hub when both are present). Optional theming `011a`/`011z` merges into the matching `010` variant. Role names: `chat` ≈ ChatGPT, `code` ≈ Codex, `figm` ≈ Figma Make.
 
 Roles (leading underscores are visual padding for `ls` alignment and are ignored):
 
 - `shell` — shell/project operation (prefer executable `*.sh` steps)
-- `chat` — Chat specification/artifact generation step (extension `.get`)
-- `code` — Code repository implementation step
+- `chat` — ChatGPT-style copy/paste (extension `.get`)
+- `figm` — Figma Make copy/paste (extension `.get`)
+- `code` — Codex / coding-agent implementation step
 
 Shell steps use extension `.sh` (code-first, documentation in comments). They usually begin with:
 
@@ -82,7 +84,8 @@ Discard: vim: set ft=markdown :
 - `Parse` — comma-separated formats; currently `multi-parts` splits a multi-part response into `partNN` files under `sop/<seq>/`
 - `Interaction` — `none` (default: save only) or `select` (show rendered response / part picker after save)
 - `Append-To` — `dest from Pattern [(delete)]`; when a dropped/staged attachment matches `Pattern` (e.g. `TUC*.md`), merge it into `dest` on Accept; `(delete)` removes the source file
-- Body markup — `<select title="…">` / `<option>…` (choose one before run); `<optional title="…">…</optional>` (yes/no include before run); `\response` expands to the nearest prior chat response
+- Body markup — `<select title="…">` / `<option>…` (choose one before run); `<optional title="…">…</optional>` (yes/no include before run); `<input title="…">…</input>` (multiline free text before run; inner text is the default); `\response` expands to the nearest prior chat response
+- YAML / shell `# parent:` — short ids (`001a`, `004a`) listing graph parents; default = all variants of the previous seq. A step listing **multiple** parents is rewritten to a shared **join hub** (`hub1`…; same parent set → reuse). Only hubs keep multi-parent; steps keep a single parent. Hub parents are laid out **vertically**; the hub fans out to each child.
 
 - `Discard` — ignored by sopwin (editor modelines, notes, …)
 When a chat step runs, sopwin invokes the `chat` agent from `sop/AGENTS`
@@ -136,38 +139,39 @@ During complex build/refactor work, keep living working documents under `<projec
 - `ECS.md` — edge-case scenarios
 - `design-inventory.md` — UI baseline (routes, tabs, chrome, mock sources); written in `010` **before** structural work; later steps must not silently drop entries
 - `seed-coverage.md` — mock/demo → `prisma/seed.ts` parity matrix + discrepancy log; written in `040`, gated in `080`
-- `theme-default.md` — theme `default` token map + unchanged fonts; written when `011` is included (Figma path)
-- `figma-archive/` — Figma path: lightweight export scaffolding preserved by `005` (`.figma`, `src/imports`, agent docs). The **canonical Figma original** lives outside this product tree for parallel reference; on Figma runs `005` deletes `.git` so agents cannot git-revert to the raw export.
+- `theme-default.md` — theme `default` token map + unchanged fonts; written when `011` is included (either web origin)
+- `figma-archive/` — Figma path: lightweight export scaffolding preserved by `004` (`.figma`, `src/imports`, agent docs). The **canonical Figma original** lives outside this product tree for parallel reference; on Figma runs `004` deletes `.git` so agents cannot git-revert to the raw export.
 
 When the user supplies a complex prompt, extract or construct candidate tests promptly into `TUC.md`, `NTC.md`, and `ECS.md`. Later Playwright e2e work and tool/support-class extraction should use these `sop/` documents as input.
 
 ### Design fidelity
 
-- **Figma Make (`010a`)** — the export is the visual and navigational baseline, not disposable scaffolding.
-- **Native (`010z`)** — inventory (+ `001` authoring standards) is the baseline; no Figma archive.
+- **Figma Make (`001a` → `004a` → `010a`)** — the export is the visual and navigational baseline, not disposable scaffolding. Figma owns its own rules; WorldMan standards apply mainly in `010a`.
+- **Codex (`004a` → `007z` → `010z`)** — inventory (+ `007z` authoring standards) is the baseline; no Figma archive.
 
-Hard rules for all steps after `005` (and after `001` on the native path):
+Hard rules for all steps after `004`:
 
 1. **Inventory first** — step `010` must write `sop/design-inventory.md` *before* splitting files or moving routes. List every route, every tabbed/tabular surface, primary chrome, dialogs/sheets, mock/demo data sources with approximate row/entity counts, and **typography / font stacks**.
 2. **No silent drops** — removing or merging a listed route, tab, table column set, or dialog requires updating the inventory with an explicit reason. “Cleanup”, “simplify”, or “not in PRD yet” is not enough by itself.
 3. **PRD follows UI structure** — `sop/design-inventory.md` outranks speculative “noise” filtering for navigational structure. Dead scaffold controls may be demoted only when the inventory itself marks them `dead`/`scaffold`.
 4. **Mocks survive until seed parity** — do not replace demo data with empty API responses. Step `040` prefers mechanical extraction from `web/` mocks; write a seed **Discrepancy log** when seed and the design baseline diverge (including `figma-suspect` when mocks look wrong); step `080` must recheck `sop/seed-coverage.md` (including media↔text pairs) before deleting mocks.
-5. **Theming is color-only; `default` = product look** — on the Figma path, step `011` maps export colors into theme id `default` and boots that theme (stock packs switcher-only). Do not change fonts, type ramp, layout, spacing, or navigation to match a stock palette; document the mapping in `sop/theme-default.md`.
+5. **Theming is color-only; `default` = product look** — optional `011` maps live UI colors into theme id `default` and boots that theme (stock packs switcher-only), for either web origin. Do not change fonts, type ramp, layout, spacing, or navigation to match a stock palette; document the mapping in `sop/theme-default.md`.
 
-### `web/src` directory roles
+### `web/` directory roles
 
-Target layout under `web/src/` for the **default** Vite + React SPA (**not** Next.js
-file routing). If the PRD chooses another web stack, keep the same *roles*
-(route boundary / feature modules / shared UI) under idiomatic paths for that stack:
+These are **roles**, not mandatory path names. Under the **default** Vite + React
+tree they often map to `web/src/pages|features|components|…`. If the PRD chooses
+another front-end stack, keep the same roles under idiomatic paths (do not
+mandate SPA; App Router `app/` may own the route boundary):
 
-| Directory | Role |
-|-----------|------|
-| `pages/` | **Route boundary** — one module per navigable screen for the router and route-smoke tests |
-| `features/` | Page-specific UI, state, and domain chunks for a route or product feature |
-| `components/` | Reusable UI shared across routes/features |
-| `hooks/`, `services/`, `lib/` | Shared non-visual support |
+| Role | Typical default path | Meaning |
+|------|----------------------|---------|
+| Route boundary | `pages/` | One module per navigable screen for the router and route-smoke tests |
+| Feature modules | `features/` | Page-specific UI, state, and domain chunks |
+| Shared UI | `components/` | Reusable UI across routes/features |
+| Shared support | `hooks/`, `services/`, `lib/` | Shared non-visual support |
 
-Thin `pages/*` re-exports are allowed **only** when the real page body lives under `features/` (or an equivalent feature module). Do **not** leave `pages/` as empty re-exports of full page implementations dumped under `components/`.
+Thin route-boundary re-exports are allowed **only** when the real page body lives under a feature module. Do **not** leave route entries as empty re-exports of full page implementations dumped under shared UI.
 
 ### SOP-driven commits
 
@@ -232,16 +236,16 @@ Do not leave unrelated default listen ports (`5173`, …) in committed source.
 
 ## Design choices in this SOP
 
-- **Web origin:** Figma Make (`005` → `010a`) or native (`001` → create web → `005` → `010z`). Step `005` is shared.
-- **Figma path:** `005` lays out the export under `web/`; soft scaffolding may land under `sop/figma-archive/`; the **canonical Figma original is kept outside** this tree. On Figma runs `005` **deletes `.git` on purpose** so agents cannot reset to the raw export.
-- **Native path:** `001` creates the front-end at project root (rules in the prompt); `005` scoops into `web/`; `010z` (+ optional `011z`) organizes.
+- **Web origin:** Figma Make (`001a` → `004a` → `010a`) or Codex (`004a` → `007z` → `010z`). Step `004` is shared; `010` joins `004a`/`007z`.
+- **Figma path:** `001a` (`figm`) copies the prompt for Figma Make; operator returns an export at project root; `004` lays it under `web/`; soft scaffolding may land under `sop/figma-archive/`; the **canonical Figma original is kept outside** this tree. On Figma runs `004` **deletes `.git` on purpose** so agents cannot reset to the raw export.
+- **Codex path:** `004` prepares monorepo + `sop/`; `007z` creates the front-end under `web/` (standards + prompt + Tailwind default); `010z` (+ optional `011z`) organizes.
 - Design fidelity beats opportunistic cleanup: inventory (`010`) → respect in PRD/schema/seed/integrate → final audit (`150`) against the same inventory. Prefer inventory + route/tab smoke over expensive visual-regression / screenshot gates (token cost).
 - SOP-driven git commits (`CHECKPOINT.md`) happen continuously during each step, prefixed `[sopNNN]`, so evolution stays bisectable.
-- Step `011` (theming) is optional content attached with `extend: previous`: when included, **sopwin merges it into `010a` as one graph step**. Do not drop `extend` to invent a separate node — the visible **SOP step count is part of the product contract** and must not change casually (no ad-hoc add/remove of seq numbers when refining the pack).
-- Chat (`*.get`) vs Code (`*.md`) tracks for the same seq are **alternatives**: at runtime pick **one**. Use Chat while conversation context is available; switch to Code when the project was advanced by another path, earlier steps cannot be replayed, and Chat context is gone. Do not run both tracks for the same seq in one build. (`010a` vs `010z` is the web-origin select at seq `010`.)
+- Step `011` (theming) is optional content attached with `extend: previous`: when included, **sopwin merges it into the matching `010` variant (`010a`/`010z`) as one graph step**. Do not drop `extend` to invent a separate node — the visible **SOP step count is part of the product contract** and must not change casually (no ad-hoc add/remove of seq numbers when refining the pack).
+- Chat (`*.get`) vs Code (`*.md`) tracks for the same seq are **alternatives**: at runtime pick **one**. Use Chat while conversation context is available; switch to Code when the project was advanced by another path, earlier steps cannot be replayed, and Chat context is gone. Do not run both tracks for the same seq in one build. (`010a`/`010z` is the web-origin select at `010`; exclude `001a` or `007z` for the unused path.)
 - `schema.prisma` and `seed.ts` are generated separately to avoid output-length pressure and to let seed generation pressure-test the domain model.
 - Seed prefers **extracting** web demo / mock data over inventing new demo rows; keep media↔text pairs; log discrepancies (`matched` / `seed-enriched` / `figma-suspect` / …) instead of silently “fixing” or replacing the demo set; seed generation must not silently rewrite the schema.
-- Step `011` (Figma path) must ship Figma colors as theme `default` (boot default); optional stock packs never become first paint.
+- Step `011` (when included) must ship live UI colors as theme `default` (boot default); optional stock packs never become first paint.
 - Seed may optionally request amends when it can run after the backend prompt (`050`): `prisma/request-for-refactor.md` and/or `sop/Backend amends.md` (via `<optional>`). Step `060` merges both and deletes the request files.
 - Cross-module references are scalar cuid2 fields + API lookups, not cross-database FKs, unless explicitly required.
 - Working construction docs live under `sop/` (`PRD.md`, `TODO.md`, `TUC.md`, `NTC.md`, `ECS.md`, `design-inventory.md`, `seed-coverage.md`, `theme-default.md`); keep them updated during build/refactor.

@@ -1,0 +1,22 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-Any: use-figma
+
+# Create web via Figma Make
+
+Paste the block below into **Figma Make** and iterate there until you have an
+exportable prototype. Figma Make uses **its own** toolchain and design rules —
+do **not** try to force WorldMan directory roles, inventory, or theme contracts
+into the Figma chat. A later refactor pass will align the export with those
+rules.
+
+The resolved prompt is also written under `sop/<seq>/prompt.txt` when this step
+runs. When Figma Make finishes, place the export at this **project root** (not
+under `web/` yet). A later layout pass scoops it into `web/`.
+
+## Web creation prompt
+
+Copy everything in this section into Figma Make:
+
+<input title="Web creation prompt">
+</input>

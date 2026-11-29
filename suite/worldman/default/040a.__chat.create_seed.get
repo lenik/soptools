@@ -11,12 +11,12 @@ Before writing the seed, review:
 - `prisma/schema.prisma`
 - `sop/design-inventory.md` mock/demo sources (if present)
 - `web/` mocks/fixtures
-- `sop/figma-archive/` (if present)
+- any archived UI scaffolding under `sop/` (if present)
 - product model against realistic demo and testing scenarios
 
-**Prefer extracting** existing Figma/web demo names, categories, media, and row
-shapes into seed rows over inventing a thinner clean dataset. Keep
-**media ↔ text pairs** together (do not re-pair a Figma image with a different
+**Prefer extracting** existing web demo / mock names, categories, media, and
+row shapes into seed rows over inventing a thinner clean dataset. Keep
+**media ↔ text pairs** together (do not re-pair a demo image with a different
 title/caption). Invented TUC/ECS rows are allowed only as additions and must
 be marked.
 
@@ -25,9 +25,10 @@ Write `sop/seed-coverage.md` with:
   `matched` | `seed-enriched` | `figma-suspect` | `schema-blocked` | `missing`
   → media↔text (`ok` / `mismatched` / `n/a`)
 - a **Discrepancy log** for every non-`matched` row explaining whether the
-  drift is a Figma/export problem, deliberate seed enrichment, or a schema
-  block — do **not** silently “fix” suspicious Figma data in seed without a
-  log entry.
+  drift is a source-mock problem, deliberate seed enrichment, or a schema
+  block — do **not** silently “fix” suspicious mock data in seed without a
+  log entry. (`figma-suspect` is the status id kept for compatibility; it
+  means “source mock looks wrong”.)
 
 Do not modify or silently redesign `schema.prisma` during this step.
 

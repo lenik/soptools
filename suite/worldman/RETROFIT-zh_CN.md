@@ -1,7 +1,7 @@
 # WorldMan SOP 对照改进清单（已完工项目）
 
 面向：**已经跑过一轮 WorldMan SOP、产品已落地的项目组**。  
-对照当前流程包版本：`suite/worldman/VERSION` = **2.0.0**（`major.minor.patch`）。  
+对照当前流程包版本：`suite/worldman/VERSION` = **2.3.0**（`major.minor.patch`）。  
 变更明细：[`CHANGELOG.md`](./CHANGELOG.md)。
 
 本文不是完整 SOP 重跑指南，而是把近期流程收紧点收成**可勾选的自查/整改项**。按优先级处理；每项注明对应步骤与期望产物。
@@ -17,7 +17,7 @@
 3. 打开本文件，打印或导入任务看板。
 4. 对每个已交付项目勾选「现状」；未达标的开整改任务，改完勾「已整改」。
 5. 整改提交建议带简短说明（不必强行 `[sopNNN]`，除非你们仍按 SOP 节奏推进）。
-6. 全部关键项通过后，在项目 `sop/TODO.md` 记一行：`WorldMan retrofit vs 2.0.0 done`，并确保 `sop/template-version` 已更新。
+6. 全部勾项通过后，在项目 `sop/TODO.md` 记一行：`WorldMan retrofit vs 2.3.0 done`，并确保 `sop/template-version` 已更新。
 
 图例：🔴 高（用户可见/数据污染）　🟡 中（可维护性）　🟢 低（规范对齐）
 
@@ -37,7 +37,7 @@
 |---|--------|----------|------|
 | 1.1 | 是否有 `sop/design-inventory.md`，且在大改路由/拆文件**之前**就写过？ | `010` | 含：Routes、页签/表格面、主要界面外壳、对话框、Mock 来源、**Typography/字体** |
 | 1.2 | 清单里 `kept`/`moved` 的路由、页签是否都还在、且不是空白壳？ | `010`→`150` | 丢弃必须在清单里写 `dropped:<理由>`；禁止「先简化再说」 |
-| 1.3 | Figma 路径：是否还有 `sop/figma-archive/`？原生路径：是否有 `sop/design-inventory.md`？ | `005` / `010` | Figma：供 inventory / seed 回溯；原生：清单须在 |
+| 1.3 | Figma 路径：是否还有 `sop/figma-archive/`？Codex 路径：是否有 `sop/design-inventory.md`？ | `004` / `010` | Figma：供 inventory / seed 回溯；Codex：清单须在 |
 | 1.4 | 最终审计是否对照过同一份 inventory？ | `150` | 缺页、被掏空的表格/页签要恢复，而不是删面“过审计” |
 | 1.5 | 浏览器标签 / `<title>` 是否已不是 `Figma Make App`？ | `010` | 格式 **`族 \| 代码 \| 标题`**（例：`ClassMate \| CM-Ballet \| ClassMate Ballet`）；`index.html` 与 Vite `figma:title` / site 配置一致；标题优先取自 `worldman.json` `"title"` |
 

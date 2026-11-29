@@ -1,0 +1,19 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-Any: use-figma
+
+# 用 Figma Make 创建 web
+
+把下面整段粘贴进 **Figma Make**，在那边迭代到可导出原型。Figma Make 用**它自己的**
+工具链与设计规则——**不要**把 WorldMan 的目录职责、清单或主题契约硬塞进 Figma
+对话。之后会有重构步骤把导出对齐那些规则。
+
+本步运行时，展开后的提示词也会写在 `sop/<seq>/prompt.txt`。Figma Make 完成后，
+把导出放到本**项目根**（先不要放进 `web/`）。之后会有布局步骤把它收进 `web/`。
+
+## Web 创建提示词
+
+把本节全部复制进 Figma Make：
+
+<input title="Web creation prompt">
+</input>

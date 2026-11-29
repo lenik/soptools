@@ -10,7 +10,7 @@ edit dropped a tab. Prefer several smaller commits inside the same step.
 ## Subject prefix
 
 Every **SOP-driven** commit (agent/shell work for the active step) must start
-with `[sopNNN]` where `NNN` is the current step sequence (`001`, `005`, `010`,
+with `[sopNNN]` where `NNN` is the current step sequence (`001`, `004`, `010`,
 `080`, …). Example: `[sop200]` when the active step id is `200`.
 
 ```text
