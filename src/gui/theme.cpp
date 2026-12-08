@@ -148,21 +148,21 @@ bool copy_text_to_clipboard(const wxString &text) {
         return false;
     }
 
-    /* Prefer Xlib CLIPBOARD owner (serves MIME + UTF8_STRING while unfocused).
-     * Also push to wx so in-process paste / clipboard managers see a store. */
-    const bool x_ok = x_clipboard_set_utf8(utf8);
-    bool wx_ok = false;
-    if (wxTheClipboard->Open()) {
-        wxTheClipboard->Clear();
-        wx_ok = wxTheClipboard->SetData(new wxTextDataObject(text));
-        wxTheClipboard->Flush();
-        wxTheClipboard->Close();
+    /* Xlib CLIPBOARD/PRIMARY owner only. Do NOT call wxTheClipboard afterward —
+     * GTK SetData/Flush steals ownership and then will not serve paste while
+     * sopwin is unfocused (breaks global Make → Pluma/Ctrl+V). */
+    if (x_clipboard_set_utf8(utf8)) {
+        return true;
     }
-    /* Re-claim after wx — GTK may steal CLIPBOARD during SetData/Flush. */
-    if (x_ok) {
-        x_clipboard_set_utf8(utf8);
+    /* Last resort when Xlib owner setup fails (rare). */
+    if (!wxTheClipboard->Open()) {
+        return false;
     }
-    return x_ok || wx_ok;
+    wxTheClipboard->Clear();
+    const bool ok = wxTheClipboard->SetData(new wxTextDataObject(text));
+    wxTheClipboard->Flush();
+    wxTheClipboard->Close();
+    return ok;
 }
 
 wxString status_bar_text(const SopStep *step, SopEngine *engine) {

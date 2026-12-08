@@ -136,9 +136,11 @@ struct XClipboardHolder {
 
         XLockDisplay(local);
         if (req.target == targets_atom) {
-            /* GTK/Qt paste often wants MIME atoms; UTF8_STRING alone is not enough. */
-            const Atom list[] = {targets_atom, utf8_atom, plain_utf8_atom, plain_atom, XA_STRING,
-                                 text_atom};
+            /* format=32 data must be longs (Xlib LP64). Include MIME + UTF8_STRING
+             * so GTK can pick text/plain;charset=utf-8 then fall back to UTF8_STRING. */
+            const long list[] = {static_cast<long>(targets_atom), static_cast<long>(utf8_atom),
+                                 static_cast<long>(plain_utf8_atom), static_cast<long>(plain_atom),
+                                 static_cast<long>(XA_STRING), static_cast<long>(text_atom)};
             XChangeProperty(local, req.requestor, prop, XA_ATOM, 32, PropModeReplace,
                             reinterpret_cast<const unsigned char *>(list),
                             static_cast<int>(sizeof(list) / sizeof(list[0])));
