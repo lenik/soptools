@@ -5,8 +5,9 @@
 # Scoop contract: move remaining top-level app content into web/, keeping
 # WorldMan root dirs (sop/docs/prisma/backend/web-e2e/mobile/…/docker/…).
 #
-# Figma Make: also archive export scaffolding, delete .git so agents cannot
-# revert to the raw export.
+# Figma Make: also archive export scaffolding, and retire .git by renaming it
+# to <origin-basename>.git (gitignore *.git) so agents cannot reset to the
+# raw export without destroying history.
 # Codex: after a root-level front-end create, this scoops that app into web/
 # and seeds sop/themes/; if the layout already exists, mainly re-seed themes
 # and ensure git (no fabricated Figma archive).
@@ -61,8 +62,9 @@ seed_sop_themes() {
 
 # Preserve lightweight Figma / agent scaffolding for inventory hints.
 # The canonical Figma original lives outside this product tree for parallel
-# reference; deleting .git below prevents agents from reverting via git.
-# Product tree should not keep these paths at the root.
+# reference; retiring .git (rename, not delete) prevents agents from resetting
+# to the raw export while keeping the prior object store recoverable.
+# Product tree should not keep these scaffolding paths at the root.
 archive_figma_scaffolding() {
     local dest="sop/figma-archive"
     local moved=0
@@ -85,14 +87,70 @@ archive_figma_scaffolding() {
             '' \
             'Preserved by WorldMan step `004` (lightweight scaffolding only).' \
             'The canonical Figma original is kept outside this product tree for' \
-            'parallel reference. Step `004` deletes `.git` so agents cannot' \
-            'git-revert to the raw export. Use this archive plus the external' \
-            'original when writing `sop/design-inventory.md` (010) or recovering' \
-            'demo/mock hints for seed (040).' \
+            'parallel reference. Step `004` renames `.git` →' \
+            '`<origin-basename>.git` (and gitignores `*.git`) so agents cannot' \
+            'reset to the raw export, while the prior git dir stays on disk.' \
+            'Use this archive plus the external original when writing' \
+            '`sop/design-inventory.md` (010) or recovering demo/mock hints for' \
+            'seed (040).' \
             '' \
             "Archived at: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             >"$dest/README.md"
     fi
+}
+
+# Basename of origin remote URL (strip .git); fall back to cwd name.
+origin_repo_basename() {
+    local url base
+    url=$(git remote get-url origin 2>/dev/null || true)
+    if [ -n "$url" ]; then
+        base=$(basename "${url}")
+        base=${base%.git}
+        base=${base%.GIT}
+    fi
+    if [ -z "${base:-}" ]; then
+        base=$(basename "$(pwd)")
+    fi
+    # Keep a filesystem-safe token.
+    base=$(printf '%s' "$base" | tr -c 'A-Za-z0-9._-' '_')
+    if [ -z "$base" ] || [ "$base" = "." ] || [ "$base" = ".." ]; then
+        base=origin
+    fi
+    printf '%s\n' "$base"
+}
+
+# Rename .git → <origin-basename>.git instead of deleting (dangerous).
+# Leaves the object store recoverable; product history starts via git init.
+retire_prior_git() {
+    if [ ! -d .git ]; then
+        sop_log 2 "No .git directory to retire."
+        return 0
+    fi
+    local base dest
+    base=$(origin_repo_basename)
+    dest="${base}.git"
+    if [ -e "$dest" ]; then
+        dest="${base}.$(date -u +%Y%m%dT%H%M%SZ).git"
+    fi
+    mv .git "$dest"
+    sop_log 1 "Retired prior git dir → ${dest} (not deleted)."
+}
+
+# Ensure root .gitignore ignores retired *.git directories.
+ensure_gitignore_star_git() {
+    local gi=.gitignore
+    if [ -f "$gi" ] && grep -Eq '^[[:space:]]*\*\.git[[:space:]]*$' "$gi"; then
+        return 0
+    fi
+    if [ -f "$gi" ] && [ -s "$gi" ]; then
+        local last
+        last=$(tail -c 1 "$gi" 2>/dev/null || true)
+        if [ -n "$last" ] && [ "$last" != $'\n' ]; then
+            printf '\n' >>"$gi"
+        fi
+    fi
+    printf '%s\n' '*.git' >>"$gi"
+    sop_log 1 "Added *.git to .gitignore (retired origin git dirs stay untracked)."
 }
 
 ensure_git_init_commit() {
@@ -137,24 +195,26 @@ set_progress 10%
 archive_figma_scaffolding
 set_progress 15%
 
-# Drop any prior .git intentionally.
-# Product history must start at this WorldMan layout commit so agents cannot
-# `git checkout` / reset back to the raw Figma export. The Figma original is
-# kept elsewhere (outside this product tree) for parallel human/agent
-# reference — do not rely on git history inside the project for that.
-# Scaffolding under sop/figma-archive/ is only lightweight export metadata.
-rm -rf .git
+# Retire prior .git by rename (never rm -rf). Product history starts at the
+# WorldMan layout commit via git init below; agents cannot reset to the raw
+# export through the active repo. The Figma original may also live outside
+# this tree for parallel reference. Scaffolding under sop/figma-archive/ is
+# only lightweight export metadata.
+retire_prior_git
 set_progress 20%
 
 mkdir -p web
 set_progress 25%
 
 # Move remaining top-level export content into web/. Keep WorldMan root dirs
-# (sop/ already holds figma-archive/) at the repository root.
+# (sop/ already holds figma-archive/) and retired *.git dirs at the root.
 shopt -s dotglob nullglob
 keep_at_root='|web|sop|docs|prisma|backend|web-e2e|mobile|mobile-e2e|docker|i-local|i-medium|'
 for entry in * .[!.]* ..?*; do
     [ -e "$entry" ] || continue
+    case "$entry" in
+        *.git) continue ;;
+    esac
     case "$keep_at_root" in
         *"|$entry|"*) continue ;;
     esac
@@ -164,6 +224,7 @@ set_progress 45%
 
 # Keep a root .gitignore if the export had one under web/.
 [ -f web/.gitignore ] && mv web/.gitignore .
+ensure_gitignore_star_git
 set_progress 55%
 
 # sop/themes/ is a fork of the suite theme attachment (palettes + generate
@@ -176,6 +237,7 @@ ensure_git_init_commit "$(cat <<'EOF'
 
 - Move exported UI under web/; create standard WorldMan package dirs
 - Archive Figma scaffolding under sop/figma-archive/ for inventory/seed recovery
+- Retire prior .git as <origin-basename>.git; ignore *.git
 - Seed sop/themes/ fork for later theming
 EOF
 )"

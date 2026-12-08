@@ -1,13 +1,14 @@
 {
     "enums": {
-        "color": [ "red", "green", "blue" ]
+        "color": [ "red", "green", "blue" ],
+        "docs-source": [ "chatgpt", "provided", "restore" ]
     },
 
-    "bits": [ "use-figma", "doc-ready" ],
+    "bits": [ "use-figma" ],
 
     "%default": {
         "use-figma": true,
-        "doc-ready": false
+        "docs-source": "chatgpt"
     },
 
     "%label": {
@@ -16,7 +17,10 @@
         "green": "Green",
         "blue": "Blue",
         "use-figma": "Use Figma in the process",
-        "doc-ready": "Docs already ready (skip ChatGPT)"
+        "docs-source": "Docs source",
+        "chatgpt": "ChatGPT response",
+        "provided": "Already provided",
+        "restore": "Repository evidence"
     },
 
     "%label.zh_CN": {
@@ -25,6 +29,9 @@
         "green": "绿色",
         "blue": "蓝色",
         "use-figma": "在过程中使用 Figma",
-        "doc-ready": "文档已就绪（跳过 ChatGPT）"
+        "docs-source": "文档来源",
+        "chatgpt": "ChatGPT 回答",
+        "provided": "已提供",
+        "restore": "仓库证据"
     }
 }

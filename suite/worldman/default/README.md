@@ -69,7 +69,7 @@ Chat steps use extension `.get`. They begin with optional RFC822-style headers (
 ```text
 Discard: -*- mode: markdown -*-
 Discard: vim: set ft=markdown :
-Require-None: doc-ready
+Require-docs-source: chatgpt
 Save-As: sop/PRD.md
 File-Link: inode
 Parse: multi-parts
@@ -91,8 +91,9 @@ Append-To: sop/TUC.md from TUC*.md (delete)
 - `Discard` — ignored by sopwin (editor modelines, notes, …). Put modelines at the
   **top** of the header block.
 - `Require-Any` / `Require-None` / `Require-<enum>` — suite `schema.json` config
-  gates. Chat steps use `Require-None: doc-ready` so Config bit **doc-ready**
-  (default off) hides ChatGPT nodes when docs are already ready.
+  gates. Docs drafting uses enum **docs-source** (default `chatgpt`): chat
+  `.get` steps require `chatgpt`; code `*z` restore steps require `restore`;
+  `provided` excludes both (docs already on disk).
 When a chat step runs, sopwin invokes the `chat` agent from `sop/AGENTS`
 (default: `sopwin sopdlg --paste`). The agent is a pseudo-agent dialog: it copies
 the prompt, captures the reply, applies `Save-As` / `Append-To` on Accept, and
@@ -145,7 +146,7 @@ During complex build/refactor work, keep living working documents under `<projec
 - `design-inventory.md` — UI baseline (routes, tabs, chrome, mock sources); written in `010` **before** structural work; later steps must not silently drop entries
 - `seed-coverage.md` — mock/demo → `prisma/seed.ts` parity matrix + discrepancy log; written in `040`, gated in `080`
 - `theme-default.md` — theme `default` token map + unchanged fonts; written when `011` is included (either web origin)
-- `figma-archive/` — Figma path: lightweight export scaffolding preserved by `004` (`.figma`, `src/imports`, agent docs). The **canonical Figma original** lives outside this product tree for parallel reference; on Figma runs `004` deletes `.git` so agents cannot git-revert to the raw export.
+- `figma-archive/` — Figma path: lightweight export scaffolding preserved by `004` (`.figma`, `src/imports`, agent docs). The **canonical Figma original** lives outside this product tree for parallel reference; on Figma runs `004` renames `.git` → `<origin-basename>.git` and adds `*.git` to `.gitignore` so agents cannot reset via the active repo (prior git dir kept on disk).
 
 When the user supplies a complex prompt, extract or construct candidate tests promptly into `TUC.md`, `NTC.md`, and `ECS.md`. Later Playwright e2e work and tool/support-class extraction should use these `sop/` documents as input.
 
@@ -242,7 +243,7 @@ Do not leave unrelated default listen ports (`5173`, …) in committed source.
 ## Design choices in this SOP
 
 - **Web origin:** Figma Make (`001a` → `004a` → `010a`) or Codex (`004a` → `007z` → `010z`). Step `004` is shared; `010` joins `004a`/`007z`.
-- **Figma path:** `001a` (`figm`) copies the prompt for Figma Make; operator returns an export at project root; `004` lays it under `web/`; soft scaffolding may land under `sop/figma-archive/`; the **canonical Figma original is kept outside** this tree. On Figma runs `004` **deletes `.git` on purpose** so agents cannot reset to the raw export.
+- **Figma path:** `001a` (`figm`) copies the prompt for Figma Make; operator returns an export at project root; `004` lays it under `web/`; soft scaffolding may land under `sop/figma-archive/`; the **canonical Figma original is kept outside** this tree. On Figma runs `004` **renames `.git` → `<origin-basename>.git`** (gitignore `*.git`) so agents cannot reset to the raw export through the active repo.
 - **Codex path:** `004` prepares monorepo + `sop/`; `007z` creates the front-end under `web/` (standards + prompt + Tailwind default); `010z` (+ optional `011z`) organizes.
 - Design fidelity beats opportunistic cleanup: inventory (`010`) → respect in PRD/schema/seed/integrate → final audit (`150`) against the same inventory. Prefer inventory + route/tab smoke over expensive visual-regression / screenshot gates (token cost).
 - SOP-driven git commits (`CHECKPOINT.md`) happen continuously during each step, prefixed `[sopNNN]`, so evolution stays bisectable.

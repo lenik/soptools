@@ -1,6 +1,6 @@
 Discard: -*- mode: markdown -*-
 Discard: vim: set ft=markdown :
-Require-None: doc-ready
+Require-docs-source: chatgpt
 Save-As: prisma/seed.ts
 
 # Create seed data

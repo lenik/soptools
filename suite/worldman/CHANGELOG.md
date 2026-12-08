@@ -5,10 +5,27 @@ Shipped projects pin the template they ran in `sop/template-version` (written
 by step `010`). Use this file + [`RETROFIT-zh_CN.md`](./RETROFIT-zh_CN.md) to
 self-iterate when the pack moves ahead.
 
+## 2.7.0 — 2026-12-09
+
+- Replace bit **`doc-ready`** with enum **`docs-source`** (default `chatgpt`):
+  - `chatgpt` — ChatGPT / chat `.get` steps (`Require-docs-source: chatgpt`)
+  - `provided` — docs already on disk (excludes both chat and restore tracks)
+  - `restore` — rebuild from repository evidence (code `*z` docs steps:
+    `Require-docs-source: restore`)
+
+## 2.6.0 — 2026-12-09
+
+- Step `004`: **stop deleting `.git`**. Rename to `<origin-basename>.git`
+  (from `git remote get-url origin`, else cwd name) and append `*.git` to root
+  `.gitignore`. Retired `*.git` dirs stay at project root (not scooped into
+  `web/`). Safer recovery of the export history while still blocking agent
+  reset via the active repo.
+
 ## 2.5.0 — 2026-12-09
 
 - Config bit **`doc-ready`** (default `false`): when on, all `chat` steps are
   excluded via `Require-None: doc-ready` (skip ChatGPT; keep code/figm tracks).
+  Superseded by **`docs-source`** in 2.7.0.
 - Chat / `.get` headers: move `Discard:` modelines to the top of the header
   block (before `Require-*` / `Save-As` / …).
 - Step `004` early gates (in order): allow if `.figma/` exists; stop (ok) if

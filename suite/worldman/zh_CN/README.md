@@ -73,7 +73,7 @@ Chat 步骤用扩展名 `.get`。可选 RFC822 风格文件头（名称不分大
 ```text
 Discard: -*- mode: markdown -*-
 Discard: vim: set ft=markdown :
-Require-None: doc-ready
+Require-docs-source: chatgpt
 Save-As: sop/PRD.md
 File-Link: inode
 Parse: multi-parts
@@ -93,8 +93,8 @@ Append-To: sop/TUC.md from TUC*.md (delete)
 - YAML / shell `# parent:` — 图上父步骤短 id（`001a`、`004a`）；默认=上一序号全部变体。步骤写**多个** parent 时改写为共享 **join hub**（`hub1`…；相同父集合复用）。只有 hub 保留多父；步骤只保留单父。Hub 的父节点**纵向排列**，再扇出到各子节点。
 - `Discard` — sopwin 忽略（编辑器 modeline、备注等）。modeline 放在文件头**最上方**。
 - `Require-Any` / `Require-None` / `Require-<enum>` — suite `schema.json` 配置门控。
-  Chat 步骤使用 `Require-None: doc-ready`：Config 位 **doc-ready**（默认关）打开时
-  隐藏 ChatGPT 节点（文档已就绪）。
+  文档起草用枚举 **docs-source**（默认 `chatgpt`）：chat `.get` 要求 `chatgpt`；
+  code `*z` 恢复步骤要求 `restore`；`provided` 两者都排除（文档已在磁盘上）。
 
 运行 chat 步骤时，sopwin 调用 `sop/AGENTS` 里的 `chat` 代理（默认：`sopwin sopdlg --paste`）。这是伪代理对话框：复制提示、采集回复，Accept 时应用 `Save-As` / `Append-To`，并把回答存到 `sop/<seq>/`（`seq` 去掉前导 0）。正文可在代理运行前使用 `\response` 与 `<select>`。
 
@@ -140,7 +140,7 @@ worldman.json      # name、portBase、masterData、references、…
 - `design-inventory.md` — UI 基线（路由、页签、chrome、mock 来源）；在 `010` **结构工作之前**写出；后续步骤不得静默丢掉条目
 - `seed-coverage.md` — mock/demo → `prisma/seed.ts` 对等矩阵 + 差异记录；`040` 写出，`080` 门控
 - `theme-default.md` — 主题 `default` token 映射与未改动的字体；纳入 `011` 时写出（两种 web 来源皆可）
-- `figma-archive/` — Figma 路径：由 `004` 保留的轻量导出脚手架（`.figma`、`src/imports`、代理文档）。**权威 Figma 原件**放在本产品树之外；Figma 跑法下 `004` 会删除 `.git`，防止代理回退到原始导出。
+- `figma-archive/` — Figma 路径：由 `004` 保留的轻量导出脚手架（`.figma`、`src/imports`、代理文档）。**权威 Figma 原件**放在本产品树之外；Figma 跑法下 `004` 把 `.git` 改名为 `<origin-basename>.git`，并在 `.gitignore` 加入 `*.git`，防止代理用当前仓库 reset，同时保留可恢复的旧 git 目录。
 
 用户给出复杂提示时，尽快把候选测试提取或整理进 `TUC.md`、`NTC.md`、`ECS.md`。后续 Playwright e2e 与工具类/支撑类抽取，应以这些 `sop/` 文档为输入。
 
@@ -233,7 +233,7 @@ naan -pwm cmballet
 ## 本 SOP 的设计取舍
 
 - **Web 来源：** Figma Make（`001a` → `004a` → `010a`）或 Codex（`004a` → `007z` → `010z`）。步骤 `004` 共用；`010` 汇合 `004a`/`007z`。
-- **Figma 路径：** `001a`（`figm`）把提示词拷给 Figma Make；操作者把导出放回项目根；`004` 收进 `web/`；轻量脚手架可落到 `sop/figma-archive/`；**权威 Figma 原件保留在本树之外**。Figma 跑法下 `004` **故意删除 `.git`**，防止代理 reset 回原始导出。
+- **Figma 路径：** `001a`（`figm`）把提示词拷给 Figma Make；操作者把导出放回项目根；`004` 收进 `web/`；轻量脚手架可落到 `sop/figma-archive/`；**权威 Figma 原件保留在本树之外**。Figma 跑法下 `004` **把 `.git` 改名为 `<origin-basename>.git`**（忽略 `*.git`），防止代理通过当前仓库 reset 回原始导出。
 - **Codex 路径：** `004` 准备单体仓库与 `sop/`；`007z` 在 `web/` 下创建前端（规范 + 提示词 + 默认 Tailwind）；`010z`（+ 可选 `011z`）整理。
 - 设计保真优先于机会主义清理：清单（`010`）→ 在 PRD/schema/seed/集成中尊重 → 最终审计（`150`）对照同一清单。优先用清单 + 路由/页签冒烟，而不是昂贵的视觉回归/截图门控（token 成本）。
 - SOP 驱动的 git 提交（`CHECKPOINT.md`）在每个步骤中持续进行，前缀 `[sopNNN]`，使演进可 bisect。

@@ -5,7 +5,8 @@
 # 收纳契约：把其余顶层应用内容挪进 web/，保留 WorldMan 根目录
 # （sop/docs/prisma/backend/web-e2e/mobile/…/docker/…）。
 #
-# Figma Make：另归档导出脚手架，并删除 .git，防止代理回退到原始导出。
+# Figma Make：另归档导出脚手架，并把 .git 改名为 <origin-basename>.git
+# （.gitignore 忽略 *.git），防止代理 reset 回原始导出，同时保留可恢复的历史。
 # Codex：在项目根创建前端之后，本步把该应用收进 web/ 并播种 sop/themes/；
 # 若布局已在，主要重播主题并确保 git（不伪造 Figma 归档）。
 # 以项目根为 cwd 运行（sopwin 会设置 SOP_PROJECT_DIR 与 PATH）。
@@ -58,8 +59,9 @@ seed_sop_themes() {
 }
 
 # 保留轻量 Figma / 代理脚手架，供后续清单提示使用。
-# 权威 Figma 原件放在本产品树之外，便于并行对照；下文删除 .git
-# 可防止代理用 git 回退。产品树根目录不应再保留这些路径。
+# 权威 Figma 原件放在本产品树之外，便于并行对照；下文把 .git 改名（不删除）
+# 可防止代理用当前仓库 reset 回原始导出，同时保留可恢复的对象库。
+# 产品树根目录不应再保留这些脚手架路径。
 archive_figma_scaffolding() {
     local dest="sop/figma-archive"
     local moved=0
@@ -82,14 +84,68 @@ archive_figma_scaffolding() {
             '' \
             'Preserved by WorldMan step `004` (lightweight scaffolding only).' \
             'The canonical Figma original is kept outside this product tree for' \
-            'parallel reference. Step `004` deletes `.git` so agents cannot' \
-            'git-revert to the raw export. Use this archive plus the external' \
-            'original when writing `sop/design-inventory.md` (010) or recovering' \
-            'demo/mock hints for seed (040).' \
+            'parallel reference. Step `004` renames `.git` →' \
+            '`<origin-basename>.git` (and gitignores `*.git`) so agents cannot' \
+            'reset to the raw export, while the prior git dir stays on disk.' \
+            'Use this archive plus the external original when writing' \
+            '`sop/design-inventory.md` (010) or recovering demo/mock hints for' \
+            'seed (040).' \
             '' \
             "Archived at: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             >"$dest/README.md"
     fi
+}
+
+# origin 远程 URL 的 basename（去掉 .git）；否则用当前目录名。
+origin_repo_basename() {
+    local url base
+    url=$(git remote get-url origin 2>/dev/null || true)
+    if [ -n "$url" ]; then
+        base=$(basename "${url}")
+        base=${base%.git}
+        base=${base%.GIT}
+    fi
+    if [ -z "${base:-}" ]; then
+        base=$(basename "$(pwd)")
+    fi
+    base=$(printf '%s' "$base" | tr -c 'A-Za-z0-9._-' '_')
+    if [ -z "$base" ] || [ "$base" = "." ] || [ "$base" = ".." ]; then
+        base=origin
+    fi
+    printf '%s\n' "$base"
+}
+
+# 把 .git 改名为 <origin-basename>.git（绝不 rm -rf）。
+retire_prior_git() {
+    if [ ! -d .git ]; then
+        sop_log 2 "No .git directory to retire."
+        return 0
+    fi
+    local base dest
+    base=$(origin_repo_basename)
+    dest="${base}.git"
+    if [ -e "$dest" ]; then
+        dest="${base}.$(date -u +%Y%m%dT%H%M%SZ).git"
+    fi
+    mv .git "$dest"
+    sop_log 1 "Retired prior git dir → ${dest} (not deleted)."
+}
+
+# 确保根 .gitignore 忽略已退役的 *.git 目录。
+ensure_gitignore_star_git() {
+    local gi=.gitignore
+    if [ -f "$gi" ] && grep -Eq '^[[:space:]]*\*\.git[[:space:]]*$' "$gi"; then
+        return 0
+    fi
+    if [ -f "$gi" ] && [ -s "$gi" ]; then
+        local last
+        last=$(tail -c 1 "$gi" 2>/dev/null || true)
+        if [ -n "$last" ] && [ "$last" != $'\n' ]; then
+            printf '\n' >>"$gi"
+        fi
+    fi
+    printf '%s\n' '*.git' >>"$gi"
+    sop_log 1 "Added *.git to .gitignore (retired origin git dirs stay untracked)."
 }
 
 ensure_git_init_commit() {
@@ -134,23 +190,24 @@ set_progress 10%
 archive_figma_scaffolding
 set_progress 15%
 
-# 故意删除既有 .git。
-# 产品历史必须从本次 WorldMan 布局提交开始，使代理无法
-# `git checkout` / reset 回原始 Figma 导出。Figma 原件保存在别处
-# （本产品树之外），供人/代理并行对照——不要依赖项目内 git 历史。
-# sop/figma-archive/ 下的脚手架仅为轻量导出元数据。
-rm -rf .git
+# 用改名退役既有 .git（绝不 rm -rf）。产品历史从下方 git init 的
+# WorldMan 布局提交开始；代理无法通过当前仓库 reset 回原始导出。
+# Figma 原件也可放在本树之外对照。sop/figma-archive/ 仅为轻量元数据。
+retire_prior_git
 set_progress 20%
 
 mkdir -p web
 set_progress 25%
 
 # 把剩余顶层导出内容挪进 web/。WorldMan 根目录
-# （sop/ 已持有 figma-archive/）留在仓库根。
+# （sop/ 已持有 figma-archive/）与退役的 *.git 留在仓库根。
 shopt -s dotglob nullglob
 keep_at_root='|web|sop|docs|prisma|backend|web-e2e|mobile|mobile-e2e|docker|i-local|i-medium|'
 for entry in * .[!.]* ..?*; do
     [ -e "$entry" ] || continue
+    case "$entry" in
+        *.git) continue ;;
+    esac
     case "$keep_at_root" in
         *"|$entry|"*) continue ;;
     esac
@@ -160,6 +217,7 @@ set_progress 45%
 
 # 若导出在 web/ 下带有 .gitignore，提升到仓库根。
 [ -f web/.gitignore ] && mv web/.gitignore .
+ensure_gitignore_star_git
 set_progress 55%
 
 # sop/themes/ 是 suite 主题附件的 fork（色板 + 生成脚本），供步骤 011 主题化使用。
@@ -171,6 +229,7 @@ ensure_git_init_commit "$(cat <<'EOF'
 
 - Move exported UI under web/; create standard WorldMan package dirs
 - Archive Figma scaffolding under sop/figma-archive/ for inventory/seed recovery
+- Retire prior .git as <origin-basename>.git; ignore *.git
 - Seed sop/themes/ fork for later theming
 EOF
 )"

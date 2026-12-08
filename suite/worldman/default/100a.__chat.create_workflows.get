@@ -1,6 +1,6 @@
 Discard: -*- mode: markdown -*-
 Discard: vim: set ft=markdown :
-Require-None: doc-ready
+Require-docs-source: chatgpt
 Save-As: web-e2e/workflows.md
 Append-To: sop/TUC.md from TUC*.md (delete)
 Append-To: sop/NTC.md from NTC*.md (delete)
