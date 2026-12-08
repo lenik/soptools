@@ -36,6 +36,8 @@ MainFrame::MainFrame(SopEngine *engine)
     : wxFrame(nullptr, wxID_ANY, wxString::FromUTF8("sopwin"), wxDefaultPosition, wxSize(1020, 820)),
       engine_(engine) {
     SetBackgroundColour(ios_bg());
+    sticky_status_timer_.SetOwner(this);
+    Bind(wxEVT_TIMER, &MainFrame::OnStickyStatusTimeout, this, sticky_status_timer_.GetId());
     CreateMenu();
     CreateAppToolBar();
     SetStatusBar(new SuiteStatusBar(this));
@@ -102,6 +104,8 @@ MainFrame::MainFrame(SopEngine *engine)
     graph_->SetStatusHandler([this](const wxString &message) {
         SetStatusBarMessage(message, true);
     });
+    graph_->SetShowExcludedNodes(engine_->options().show_excluded);
+    graph_->SetShowIgnoredNodes(engine_->options().show_ignored);
     RefreshAll();
     UpdateWindowTitle();
     RelayoutMainPanes();
@@ -115,6 +119,19 @@ MainFrame::MainFrame(SopEngine *engine)
             GetMenuBar()->Check(ID_BATCH_MODE, true);
         }
         append_log(1, "batch mode enabled (-b/--batch)");
+    }
+    if (engine_->options().copy_title_only) {
+        copy_title_only_ = true;
+        if (GetMenuBar()) {
+            GetMenuBar()->Check(ID_COPY_TITLE_ONLY, true);
+        }
+        append_log(1, "copy title only enabled (-t/--title)");
+    }
+    if (engine_->options().show_ignored) {
+        append_log(1, "show ignored nodes on (-i/--show-ignored)");
+    }
+    if (!engine_->options().show_excluded) {
+        append_log(1, "hide excluded nodes (-E/--hide-excluded)");
     }
 }
 
@@ -144,16 +161,16 @@ void MainFrame::CreateMenu() {
     AppendIconMenuItem(file_menu, wxID_EXIT, wxString::FromUTF8("E&xit\tCtrl-Q"), "logout");
 
     auto *procedure_menu = new wxMenu();
-    AppendIconMenuItem(procedure_menu, ID_MAKE, wxString::FromUTF8("&Make\tPgDn"), "player-skip-forward");
+    AppendIconMenuItem(procedure_menu, ID_MAKE, wxString::FromUTF8("&Make\tF8"), "player-skip-forward");
     action_menu_item_ =
         AppendIconMenuItem(procedure_menu, ID_EXECUTE, wxString::FromUTF8("&Execute\tCtrl-Enter"),
-                           "player-play");
+                           "bolt");
     procedure_menu->AppendSeparator();
     AppendIconMenuItem(procedure_menu, ID_START_RESUME, wxString::FromUTF8("&Run\tF5"), "player-play");
-    AppendIconMenuItem(procedure_menu, ID_PAUSE, wxString::FromUTF8("&Pause\tF8"), "player-pause");
+    AppendIconMenuItem(procedure_menu, ID_PAUSE, wxString::FromUTF8("&Pause\tF9"), "player-pause");
     AppendIconMenuItem(procedure_menu, ID_STOP, wxString::FromUTF8("&Stop"), "player-stop");
     procedure_menu->AppendSeparator();
-    AppendIconMenuItem(procedure_menu, ID_BACK, wxString::FromUTF8("&Back\tPgUp"), "player-skip-back");
+    AppendIconMenuItem(procedure_menu, ID_BACK, wxString::FromUTF8("&Back\tF7"), "player-skip-back");
 
     auto *options_menu = new wxMenu();
     options_menu->AppendCheckItem(ID_BATCH_MODE, wxString::FromUTF8("&Batch mode\tCtrl-B"));
@@ -164,15 +181,16 @@ void MainFrame::CreateMenu() {
     view_menu_ = new wxMenu();
     AppendIconCheckItem(view_menu_, ID_SHOW_GRAPH, wxString::FromUTF8("Toggle &Graph\tF2"), "binary-tree");
     AppendIconCheckItem(view_menu_, ID_SHOW_LOG, wxString::FromUTF8("Toggle &Loggings\tCtrl-;"), "file-text");
-    AppendIconCheckItem(view_menu_, ID_DESIGN_MODE, wxString::FromUTF8("&Design mode\tCtrl-L"), "pencil");
-    AppendIconMenuItem(view_menu_, ID_REVEAL_HIDDEN, wxString::FromUTF8("&Reveal all hidden nodes"), "eye");
+    AppendIconCheckItem(view_menu_, ID_DESIGN_MODE, wxString::FromUTF8("&Design mode\tCtrl-D"), "pencil");
+    AppendIconMenuItem(view_menu_, ID_REVEAL_HIDDEN, wxString::FromUTF8("&Reveal all hidden nodes\tCtrl-H"),
+                       "eye");
     view_menu_->AppendSeparator();
-    view_menu_->AppendCheckItem(ID_SHOW_EXCLUDED, wxString::FromUTF8("Show &excluded nodes"));
-    view_menu_->AppendCheckItem(ID_SHOW_IGNORED, wxString::FromUTF8("Show &ignored nodes"));
+    view_menu_->AppendCheckItem(ID_SHOW_EXCLUDED, wxString::FromUTF8("Show &excluded nodes\tCtrl-E"));
+    view_menu_->AppendCheckItem(ID_SHOW_IGNORED, wxString::FromUTF8("Show &ignored nodes\tCtrl-I"));
     view_menu_->Check(ID_SHOW_GRAPH, true);
     view_menu_->Check(ID_DESIGN_MODE, false);
-    view_menu_->Check(ID_SHOW_EXCLUDED, false);
-    view_menu_->Check(ID_SHOW_IGNORED, true);
+    view_menu_->Check(ID_SHOW_EXCLUDED, engine_->options().show_excluded);
+    view_menu_->Check(ID_SHOW_IGNORED, engine_->options().show_ignored);
     view_menu_->AppendSeparator();
     lang_menu_ = new wxMenu();
     lang_menu_->AppendRadioItem(ID_LANG_EN, wxString::FromUTF8("&English"));
@@ -229,6 +247,8 @@ void MainFrame::CreateMenu() {
     Bind(wxEVT_MENU, &MainFrame::OnConfigReset, this, ID_CONFIG_RESET);
     Bind(wxEVT_MENU, &MainFrame::OnConfigEnum, this, ID_CONFIG_ENUM_BASE,
          ID_CONFIG_ENUM_BASE + 32 * ID_CONFIG_ENUM_STRIDE - 1);
+    Bind(wxEVT_MENU, &MainFrame::OnConfigEnumCycle, this, ID_CONFIG_ENUM_CYCLE_BASE,
+         ID_CONFIG_ENUM_CYCLE_BASE + ID_CONFIG_ENUM_CYCLE_COUNT - 1);
     Bind(wxEVT_MENU, &MainFrame::OnConfigBit, this, ID_CONFIG_BIT_BASE, ID_CONFIG_BIT_BASE + 63);
 }
 
@@ -241,14 +261,14 @@ void MainFrame::CreateAppToolBar() {
                       wxString::FromUTF8("Open project directory (Ctrl+O)"));
     toolbar_->AddSeparator();
     toolbar_->AddTool(ID_MAKE, wxString::FromUTF8("Make"), tabler_icon("player-skip-forward", wxSize(24, 24)),
-                      wxString::FromUTF8("Run this step; on success go to the next (PgDn)"));
-    toolbar_->AddTool(ID_EXECUTE, wxString::FromUTF8("Execute"), tabler_icon("player-play", wxSize(24, 24)),
+                      wxString::FromUTF8("Run this step; on success go to the next (F8)"));
+    toolbar_->AddTool(ID_EXECUTE, wxString::FromUTF8("Execute"), tabler_icon("bolt", wxSize(24, 24)),
                       wxString::FromUTF8("Run this step and stay here (Ctrl+Enter)"));
     toolbar_->AddSeparator();
     toolbar_->AddTool(ID_START_RESUME, wxString::FromUTF8("Run"), tabler_icon("player-play", wxSize(24, 24)),
                       wxString::FromUTF8("Auto-run continuously from the current step (F5)"));
     toolbar_->AddTool(ID_PAUSE, wxString::FromUTF8("Pause"), tabler_icon("player-pause", wxSize(24, 24)),
-                      wxString::FromUTF8("Request pause after the current in-flight step (F8)"));
+                      wxString::FromUTF8("Request pause after the current in-flight step (F9)"));
     toolbar_->AddTool(ID_STOP, wxString::FromUTF8("Stop"), tabler_icon("player-stop", wxSize(24, 24)),
                       wxString::FromUTF8("Forcibly interrupt the currently running step"));
     toolbar_->AddSeparator();
@@ -267,23 +287,12 @@ void MainFrame::CreateAppToolBar() {
 }
 
 void MainFrame::SetupAccelerators() {
-    /* Ctrl+B / Ctrl+T are only on menu items (\tCtrl-B / \tCtrl-T) — do not also
-     * bind them here or check-item handlers fire twice and toggle straight back. */
-    wxAcceleratorEntry entries[12];
-    entries[0].Set(wxACCEL_CTRL, static_cast<int>('O'), ID_OPEN_PROJECT);
-    entries[1].Set(wxACCEL_CTRL, static_cast<int>('S'), ID_SAVE_PROJECT);
-    entries[2].Set(wxACCEL_CTRL, static_cast<int>('U'), ID_LOAD_SOP);
-    entries[3].Set(wxACCEL_NORMAL, WXK_PAGEUP, ID_BACK);
-    entries[4].Set(wxACCEL_NORMAL, WXK_PAGEDOWN, ID_MAKE);
-    entries[5].Set(wxACCEL_CTRL, WXK_RETURN, ID_EXECUTE);
-    entries[6].Set(wxACCEL_NORMAL, WXK_F5, ID_START_RESUME);
-    entries[7].Set(wxACCEL_NORMAL, WXK_F8, ID_PAUSE);
-    entries[8].Set(wxACCEL_NORMAL, WXK_F1, ID_HELP_SHORTCUTS);
-    entries[9].Set(wxACCEL_NORMAL, WXK_F2, ID_SHOW_GRAPH);
-    entries[10].Set(wxACCEL_CTRL, static_cast<int>(';'), ID_SHOW_LOG);
-    entries[11].Set(wxACCEL_CTRL, static_cast<int>('L'), ID_DESIGN_MODE);
-    wxAcceleratorTable accel(12, entries);
-    SetAcceleratorTable(accel);
+    /* Nearly all shortcuts live on menu items (\t…). Duplicating them in the
+     * accelerator table fires handlers twice — Batch F8 Make was copying then
+     * immediately advancing again so the clipboard step looked broken.
+     * Ctrl+Enter is menu-bound too; keep table empty unless a non-menu accel
+     * is required later. */
+    SetAcceleratorTable(wxNullAcceleratorTable);
 }
 
 void MainFrame::StartGlobalHotkeys() {
@@ -297,7 +306,7 @@ void MainFrame::StartGlobalHotkeys() {
             AddPendingEvent(ev);
         });
     if (ok) {
-        append_log(1, "global hotkeys: Super+Shift+F11 Back, Super+Shift+F12 Make");
+        append_log(1, "global hotkeys: Super+Shift+F7 Back, Super+Shift+F8 Make");
     } else {
         append_log(0, "global hotkeys unavailable (X11 grab failed)");
     }

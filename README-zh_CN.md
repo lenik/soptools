@@ -99,7 +99,7 @@ soptools [选项] [项目目录]
 | `-S, --sop-dir DIR` | 显式 SOP 目录（覆盖套件 / LANG） |
 | `-g, --gui` | 强制 GUI |
 | `-c, --console` | 仅控制台 |
-| `-C, --chdir DIR` | 项目目录（向上查找 `.git`） |
+| `-C, --chdir DIR` | 显式项目目录（不向上查找父级 `.git`） |
 | `-v` / `-q` | 增加 / 减少日志 |
 | `-h` / `--version` | 帮助 / 版本 |
 
@@ -124,13 +124,15 @@ GUI **查看 → 语言** 在当前套件内切换 `default` / `zh_CN` / `ja`（
 | `Alt+F` / `Alt+P` / `Alt+V` / `Alt+H` | 打开 文件 / 流程 / 查看 / 帮助 |
 | `Ctrl+O` / `Ctrl+S` | Open…（项目位置）/ 保存状态 |
 | `Ctrl+U` | Use…（打开 SOP） |
-| `PgUp` / `PgDn` | Back / Make |
-| `F5` / `F8` | Run / Pause 自动跑 |
+| `F7` / `F8` / `F9` | Back / Make / Pause |
+| `F5` | Run 自动跑 |
 | `Ctrl+Enter` | Execute / Get / Code 当前步 |
 | 流程 → **Batch mode** | 安静 Make：不弹窗，发桌面通知。Code 复制提示；chat 把回复文件放到 `/tmp/incoming` 后再 Make |
-| `Win+Shift+F12` | 全局 Batch Make（系统级） |
-| `Win+Shift+F11` | 全局 Back（系统级；发通知） |
-| `F2` / `Ctrl+L` | 切换图 / 日志 |
+| `Win+Shift+F8` | 全局 Make（系统级；Batch 时安静） |
+| `Win+Shift+F7` | 全局 Back（系统级；发通知） |
+| `F2` / `Ctrl+;` | 切换图 / 日志 |
+| `Ctrl+D` / `Ctrl+H` | Design 模式 / 显示全部隐藏节点 |
+| `Ctrl+E` / `Ctrl+I` | 显示 excluded / 显示 ignored |
 | `F1` | 快捷键说明 |
 | 图：滚轮 | 纵向平移 |
 | 图：`Ctrl+滚轮` | 缩放 |

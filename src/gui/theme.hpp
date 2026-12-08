@@ -11,8 +11,6 @@
 #include <wx/stattext.h>
 
 #include <functional>
-#include <initializer_list>
-#include <utility>
 
 wxColour ios_bg();
 wxColour ios_card();
@@ -38,10 +36,6 @@ void UpdateDetachButton(wxBitmapButton *btn, wxWindow *parent, bool detached);
 wxPanel *MakePaneHeader(wxWindow *parent, wxBitmapButton **button_out,
                         const std::function<void()> &on_click);
 wxStaticText *MakeSectionTitle(wxWindow *parent, const wxString &title);
-void AddShortcutRows(wxWindow *parent, wxFlexGridSizer *grid,
-                     std::initializer_list<std::pair<const char *, const char *>> rows);
-wxPanel *MakeShortcutSection(wxWindow *parent, const wxString &title,
-                             std::initializer_list<std::pair<const char *, const char *>> rows);
 wxMenuItem *AppendIconMenuItem(wxMenu *menu, int id, const wxString &label, const char *tabler);
 wxMenuItem *AppendIconCheckItem(wxMenu *menu, int id, const wxString &label, const char *tabler);
 

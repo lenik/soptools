@@ -117,7 +117,7 @@ soptools [OPTIONS] [PROJECTDIR]
 | `-S, --sop-dir DIR` | Explicit SOP directory (overrides suite / LANG) |
 | `-g, --gui` | Force GUI |
 | `-c, --console` | Console only |
-| `-C, --chdir DIR` | Project directory (walks up for `.git`) |
+| `-C, --chdir DIR` | Explicit project directory (no parent-`.git` walk) |
 | `-v` / `-q` | More / less logging |
 | `-h` / `--version` | Help / version |
 
@@ -148,13 +148,15 @@ current suite (reloads steps; project config is keyed as
 | `Alt+F` / `Alt+P` / `Alt+V` / `Alt+H` | Open File / Procedure / View / Help |
 | `Ctrl+O` / `Ctrl+S` | Open… (project) / Save status |
 | `Ctrl+U` | Use… (open SOP directory) |
-| `PgUp` / `PgDn` | Back / Make |
-| `F5` / `F8` | Run / Pause auto-run |
+| `F7` / `F8` / `F9` | Back / Make / Pause |
+| `F5` | Run auto-run |
 | `Ctrl+Enter` | Execute / Get / Code current step |
 | Procedure → **Batch mode** | Quiet Make: no dialogs; desktop notifications. Code copies prompt; chat drops files in `/tmp/incoming` then Make again |
-| `Win+Shift+F12` | Global Batch Make (system-wide) |
-| `Win+Shift+F11` | Global Back (system-wide; notifies) |
-| `F2` / `Ctrl+L` | Toggle graph / loggings |
+| `Win+Shift+F8` | Global Make (system-wide; quiet if Batch on) |
+| `Win+Shift+F7` | Global Back (system-wide; notifies) |
+| `F2` / `Ctrl+;` | Toggle graph / loggings |
+| `Ctrl+D` / `Ctrl+H` | Design mode / Reveal hidden |
+| `Ctrl+E` / `Ctrl+I` | Show excluded / Show ignored |
 | `F1` | Shortcuts dialog |
 | Graph: wheel | Pan vertically |
 | Graph: `Ctrl+wheel` | Zoom |

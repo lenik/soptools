@@ -177,74 +177,139 @@ void AddLegendRow(LegendSection &section, const wxBitmap &sample, const wxString
     section.grid->Add(label, 0, wxALIGN_CENTER_VERTICAL | wxEXPAND);
 }
 
+/* Key chord badge (nm-connection-screen .ncs-badge). */
+wxPanel *MakeKeyBadge(wxWindow *parent, const wxString &keys) {
+    auto *badge = new wxPanel(parent, wxID_ANY);
+    const wxColour accent = ios_accent();
+    badge->SetBackgroundColour(wxColour(
+        static_cast<unsigned char>(std::min(255, accent.Red() + (255 - accent.Red()) * 82 / 100)),
+        static_cast<unsigned char>(std::min(255, accent.Green() + (255 - accent.Green()) * 82 / 100)),
+        static_cast<unsigned char>(std::min(255, accent.Blue() + (255 - accent.Blue()) * 82 / 100))));
+    auto *sizer = new wxBoxSizer(wxHORIZONTAL);
+    auto *label = new wxStaticText(badge, wxID_ANY, keys);
+    label->SetForegroundColour(accent);
+    wxFont f = label->GetFont();
+    f.MakeBold();
+    label->SetFont(f);
+    sizer->Add(label, 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 4);
+    badge->SetSizer(sizer);
+    badge->SetMinSize(wxSize(96, -1));
+    return badge;
+}
+
+/* One shortcut row: icon | key badge | description (nm-connection-screen layout). */
+wxPanel *MakeShortcutEntry(wxWindow *parent, const char *tabler, const char *keys,
+                           const char *desc) {
+    auto *row = new wxPanel(parent);
+    row->SetBackgroundColour(parent->GetBackgroundColour());
+    auto *sizer = new wxBoxSizer(wxHORIZONTAL);
+    const wxBitmap icon = tabler_icon(tabler, wxSize(18, 18));
+    if (icon.IsOk()) {
+        sizer->Add(new wxStaticBitmap(row, wxID_ANY, icon), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
+    } else {
+        sizer->AddSpacer(28);
+    }
+    sizer->Add(MakeKeyBadge(row, wxString::FromUTF8(keys)), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
+    auto *v = new wxStaticText(row, wxID_ANY, wxString::FromUTF8(desc));
+    sizer->Add(v, 1, wxALIGN_CENTER_VERTICAL | wxEXPAND);
+    row->SetSizer(sizer);
+    return row;
+}
+
 } /* namespace */
 
 void show_shortcuts_dialog(wxWindow *parent) {
-    wxDialog dlg(parent, wxID_ANY, wxString::FromUTF8("Keyboard Shortcuts"), wxDefaultPosition, wxSize(560, 480));
+    /* Flat two-column list aligned with nm-connection-screen ui_shortcuts_open. */
+    wxDialog dlg(parent, wxID_ANY, wxString::FromUTF8("Keyboard shortcuts"), wxDefaultPosition,
+                 wxSize(720, 520));
+    dlg.SetBackgroundColour(ios_bg());
     auto *root = new wxBoxSizer(wxVERTICAL);
 
-    auto *scroll = new wxScrolledWindow(&dlg, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_NONE);
+    auto *hdr = new wxBoxSizer(wxHORIZONTAL);
+    hdr->Add(new wxStaticBitmap(&dlg, wxID_ANY, tabler_icon("keyboard", wxSize(22, 22))), 0,
+             wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
+    auto *title = new wxStaticText(&dlg, wxID_ANY, wxString::FromUTF8("Shortcuts"));
+    wxFont title_font = title->GetFont();
+    title_font.SetPointSize(title_font.GetPointSize() + 2);
+    title_font.MakeBold();
+    title->SetFont(title_font);
+    hdr->Add(title, 0, wxALIGN_CENTER_VERTICAL);
+    root->Add(hdr, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 20);
+
+    struct Row {
+        const char *icon;
+        const char *keys;
+        const char *desc;
+    };
+    static const Row rows[] = {
+        {"file-import", "Ctrl+U", "Use… (open SOP)"},
+        {"folder-open", "Ctrl+O", "Open… (project directory)"},
+        {"device-floppy", "Ctrl+S", "Save project status (sop/status)"},
+        {"logout", "Ctrl+Q", "Exit"},
+        {"player-skip-forward", "F8", "Make (run step, then next on success)"},
+        {"bolt", "Ctrl+Enter", "Execute / Get / Code (stay on step)"},
+        {"player-play", "F5", "Run auto-run from current step"},
+        {"player-pause", "F9", "Pause after the current in-flight step"},
+        {"player-skip-back", "F7", "Back"},
+        {"player-skip-forward", "Win+Shift+F8", "Global Make (same as F8; quiet if Batch on)"},
+        {"player-skip-back", "Win+Shift+F7", "Global Back (system-wide; notifies)"},
+        {"click", "Enter", "Set location to selected / focused graph node"},
+        {"click", "Double-click", "Set location to clicked graph node"},
+        {"circle-dot", "Click state icon", "Switch selective path (a/z); body click only previews"},
+        {"settings", "Ctrl+1…9", "Config: enum “Switch to next”, then bits"},
+        {"refresh", "Ctrl+0", "Config → Reset to defaults"},
+        {"player-play", "Ctrl+B", "Toggle Batch mode (quiet Make; notifies)"},
+        {"typography", "Ctrl+T", "Toggle Copy title only (clipboard gets step title)"},
+        {"binary-tree", "F2", "Toggle Graph"},
+        {"file-text", "Ctrl+;", "Toggle Loggings (right pane)"},
+        {"pencil", "Ctrl+D", "Toggle Design mode (exit keeps layout)"},
+        {"eye", "Ctrl+H", "Reveal all hidden nodes"},
+        {"git-branch", "Ctrl+E", "Show excluded nodes (unchosen Select options)"},
+        {"eye-off", "Ctrl+I", "Show ignored nodes (Require-* unmet; default off)"},
+        {"trash", "Del (Design)", "Hide step as placeholder join"},
+        {"keyboard", "F1", "This shortcuts window"},
+        {"list-details", "Help → Legends", "Graph overlays & colours"},
+        {"zoom-in", "Ctrl+Wheel", "Zoom graph in / out"},
+        {"arrows-vertical", "Wheel", "Pan graph up / down"},
+    };
+    constexpr int n = static_cast<int>(sizeof(rows) / sizeof(rows[0]));
+    const int half = (n + 1) / 2;
+
+    auto *scroll = new wxScrolledWindow(&dlg, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                        wxVSCROLL | wxBORDER_NONE);
+    scroll->SetBackgroundColour(ios_bg());
     scroll->SetScrollRate(0, 12);
     scroll->ShowScrollbars(wxSHOW_SB_NEVER, wxSHOW_SB_DEFAULT);
+
+    auto *grid = new wxFlexGridSizer(0, 2, 10, 24);
+    grid->AddGrowableCol(0, 1);
+    grid->AddGrowableCol(1, 1);
+    for (int i = 0; i < half; i++) {
+        grid->Add(MakeShortcutEntry(scroll, rows[i].icon, rows[i].keys, rows[i].desc), 1,
+                  wxEXPAND);
+        const int j = i + half;
+        if (j < n) {
+            grid->Add(MakeShortcutEntry(scroll, rows[j].icon, rows[j].keys, rows[j].desc), 1,
+                      wxEXPAND);
+        } else {
+            grid->AddSpacer(1);
+        }
+    }
     auto *inner = new wxBoxSizer(wxVERTICAL);
-    inner->Add(MakeShortcutSection(
-                   scroll, wxString::FromUTF8("File"),
-                   {{"Ctrl+U", "Use… (open SOP)"},
-                    {"Ctrl+O", "Open… (project directory)"},
-                    {"Ctrl+S", "Save project status (sop/status)"},
-                    {"Ctrl+Q", "Exit"}}),
-               0, wxEXPAND | wxALL, 12);
-    inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
-    inner->Add(MakeShortcutSection(
-                   scroll, wxString::FromUTF8("Config"),
-                   {{"Ctrl+1…9,0", "Suite config leaf items in menu order (enums, bits, Reset); "
-                                   "stops when digits are used up"}}),
-               0, wxEXPAND | wxALL, 12);
-    inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
-    inner->Add(MakeShortcutSection(
-                   scroll, wxString::FromUTF8("Procedure"),
-                   {{"PgDn", "Make (run step, then next on success)"},
-                    {"Ctrl+Enter", "Execute / Get / Code (stay on step)"},
-                    {"F5", "Run auto-run from current step"},
-                    {"F8", "Pause after the current in-flight step"},
-                    {"PgUp", "Back"},
-                    {"Win+Shift+F12", "Global Make (same as PgDn; quiet if Batch on)"},
-                    {"Win+Shift+F11", "Global Back (system-wide; notifies)"},
-                    {"Enter", "Set location to selected / focused graph node"},
-                    {"Double-click", "Set location to clicked graph node"},
-                    {"Click state icon", "Switch selective path (a/z); body click only previews"}}),
-               0, wxEXPAND | wxALL, 12);
-    inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
-    inner->Add(MakeShortcutSection(
-                   scroll, wxString::FromUTF8("Options"),
-                   {{"Ctrl+B", "Toggle Batch mode (quiet Make; notifies)"},
-                    {"Ctrl+T", "Toggle Copy title only (clipboard gets step title)"}}),
-               0, wxEXPAND | wxALL, 12);
-    inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
-    inner->Add(MakeShortcutSection(
-                   scroll, wxString::FromUTF8("View"),
-                   {{"F2", "Toggle Graph"},
-                    {"Ctrl+;", "Toggle Loggings (right pane)"},
-                    {"Ctrl+L", "Toggle Design mode (exit keeps layout)"},
-                    {"Del (Design)", "Hide step as placeholder join (child-chain → con-join)"},
-                    {"Options group", "Same-seq a/z… variants share merge ports (not per-option edges)"},
-                    {"Reveal all hidden", "View menu — restore all Del-hidden steps"},
-                    {"Show excluded", "View — unchosen Select options (default off)"},
-                    {"Show ignored", "View — Require-* unmet nodes (default on)"},
-                    {"Alt+letter", "Open menu (File, Procedure, Options, View, Help)"},
-                    {"Wheel", "Pan graph up / down"},
-                    {"Ctrl+Wheel", "Zoom graph in / out"}}),
-               0, wxEXPAND | wxALL, 12);
-    inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
-    inner->Add(MakeShortcutSection(scroll, wxString::FromUTF8("Help"),
-                                   {{"F1", "Keyboard Shortcuts"}, {"Help → Legends", "Graph overlays & colours"}}),
-               0, wxEXPAND | wxALL, 12);
+    inner->Add(grid, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 20);
     scroll->SetSizer(inner);
     root->Add(scroll, 1, wxEXPAND);
 
     auto *close_btn = new wxButton(&dlg, wxID_OK, wxString::FromUTF8("Close"));
-    root->Add(close_btn, 0, wxALIGN_CENTER | wxALL, 12);
+    root->Add(close_btn, 0, wxALIGN_RIGHT | wxALL, 16);
     dlg.SetSizer(root);
+    dlg.Bind(wxEVT_CHAR_HOOK, [&dlg](wxKeyEvent &evt) {
+        if (evt.GetKeyCode() == WXK_ESCAPE) {
+            dlg.EndModal(wxID_CANCEL);
+            return;
+        }
+        evt.Skip();
+    });
     dlg.Layout();
     scroll->FitInside();
     scroll->Scroll(0, 0);

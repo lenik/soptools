@@ -91,8 +91,8 @@ private:
     int drag_join_ = -1;
     wxPoint drag_grab_{0, 0};
     bool design_mode_ = false;
-    bool show_excluded_ = false; /* unchosen Select options */
-    bool show_ignored_ = true;   /* Require-* not met */
+    bool show_excluded_ = true;  /* unchosen Select options (default shown) */
+    bool show_ignored_ = false;  /* Require-* not met (default hidden) */
     std::map<std::string, wxPoint> design_pos_;
     std::set<std::string> hidden_step_ids_;
     std::string selected_step_id_;

@@ -32,6 +32,9 @@ constexpr int ID_CONFIG_RESET = wxID_HIGHEST + 28;
 constexpr int ID_SHOW_EXCLUDED = wxID_HIGHEST + 29;
 constexpr int ID_SHOW_IGNORED = wxID_HIGHEST + 30;
 constexpr int ID_COPY_TITLE_ONLY = wxID_HIGHEST + 31;
+/* Config enum group cycle: ID_CONFIG_ENUM_CYCLE_BASE + enum_index (Ctrl+digit). */
+constexpr int ID_CONFIG_ENUM_CYCLE_BASE = wxID_HIGHEST + 160;
+constexpr int ID_CONFIG_ENUM_CYCLE_COUNT = 32;
 /* Dynamic Config menu: ID_CONFIG_ENUM_BASE + enum_index * 64 + value_index */
 constexpr int ID_CONFIG_ENUM_BASE = wxID_HIGHEST + 200;
 constexpr int ID_CONFIG_ENUM_STRIDE = 64;

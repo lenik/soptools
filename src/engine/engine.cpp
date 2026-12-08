@@ -153,6 +153,44 @@ void SopEngine::replace_suite_config(const SopConfigState &cfg) {
     apply_suite_config();
 }
 
+bool SopEngine::apply_runtime_config_defines() {
+    if (opts_.config_defines.empty()) {
+        return true;
+    }
+    std::string err;
+    if (!validate_suite_config_defines(schema_, opts_.config_defines, &err)) {
+        if (!err.empty()) {
+            std::fprintf(stderr, "sopwin: %s\n", err.c_str());
+            log(0, err);
+        }
+        return false;
+    }
+    auto parse_bool = [](const std::string &raw, bool *out) {
+        std::string v = raw;
+        for (char &c : v) {
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+        }
+        *out = v.empty() || v == "1" || v == "true" || v == "yes" || v == "on";
+    };
+    for (const auto &kv : opts_.config_defines) {
+        const std::string &name = kv.first;
+        const std::string &value = kv.second;
+        if (schema_.enums.count(name)) {
+            config_.enums[name] = value;
+            log(1, "define " + name + "=" + value);
+            continue;
+        }
+        bool on = false;
+        parse_bool(value, &on);
+        config_.bits[name] = on;
+        log(1, "define " + name + "=" + (on ? "true" : "false"));
+    }
+    apply_suite_config();
+    return true;
+}
+
 bool SopEngine::load_sop() {
     def_ = load_sop_directory(opts_.sop_dir);
     if (def_.steps.empty()) {
@@ -169,6 +207,10 @@ bool SopEngine::load_sop() {
     std::string config_error;
     if (!load_project_config(*this, &config_error)) {
         log(0, "project status: " + config_error);
+    }
+    if (!apply_runtime_config_defines()) {
+        end_status_load();
+        return false;
     }
     apply_suite_config();
     end_status_load();
@@ -187,7 +229,8 @@ bool SopEngine::reload_sop(const std::string &sop_dir) {
 }
 
 void SopEngine::set_project_dir(const std::string &project_dir) {
-    opts_.project_dir = find_project_dir(project_dir);
+    /* Open… / reload: use the path the user chose (no parent-.git walk). */
+    opts_.project_dir = absolute_project_dir(project_dir);
 }
 
 void SopEngine::refresh_step_order() {

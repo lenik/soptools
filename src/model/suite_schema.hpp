@@ -8,6 +8,7 @@
 
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 /* Per-step enablement rules (from Require-* attributes in step files). */
@@ -47,5 +48,10 @@ std::string suite_schema_path_for_sop_dir(const std::string &sop_dir);
 SopConfigState suite_config_defaults(const SopSuiteSchema &schema);
 bool step_satisfies_config(const SopStepRequire &req, const SopConfigState &cfg);
 std::string suite_label(const SopSuiteSchema &schema, const std::string &id, const std::string &locale);
+
+/* Validate -D/--define NAME[=VALUE] against schema. On failure sets *error. */
+bool validate_suite_config_defines(
+    const SopSuiteSchema &schema,
+    const std::vector<std::pair<std::string, std::string>> &defines, std::string *error = nullptr);
 
 #endif /* MODEL_SUITE_SCHEMA_HPP */

@@ -11,12 +11,15 @@
 #include "gui/gui.hpp"
 #include "util/paths.hpp"
 #include "engine/engine.hpp"
+#include "model/suite_schema.hpp"
 
 #include <cstdlib>
 #include <cstring>
 #include <getopt.h>
 #include <stdio.h>
 #include <string>
+#include <utility>
+#include <vector>
 #include <unistd.h>
 #include <bas/locale/i18n.h>
 #include <bas/log/deflog.h>
@@ -62,9 +65,15 @@ static void usage(FILE *out) {
           "  -S, --sop-dir DIR    SOP directory (overrides --suite / LANG branch)\n"
           "      --stage-dir DIR  watch DIR for incoming files (also SOP_STAGE_DIR)\n"
           "  -b, --batch          enable Batch mode on start (GUI)\n"
+          "  -t, --title          enable Copy title only on start (GUI)\n"
+          "  -i, --show-ignored   show Require-* ignored nodes (default: hidden)\n"
+          "  -E, --hide-excluded  hide unchosen Select options (default: shown)\n"
+          "  -D, --define NAME[=VALUE]\n"
+          "                       set suite schema.json bit/enum (repeatable;\n"
+          "                       overrides sop/status; bare NAME sets bit true)\n"
           "  -c, --console        alias for: run (deprecated)\n"
           "  -g, --gui            alias for: open (deprecated)\n"
-          "  -C, --chdir DIR      project directory (default: cwd or nearest .git)\n"
+          "  -C, --chdir DIR      project directory (exact path; default: cwd / .git)\n"
           "  -v, --verbose        repeat for more verbose loggings\n"
           "  -q, --quiet          show less logging messages\n"
           "  -h, --help           display this help and exit\n"
@@ -134,6 +143,10 @@ int main(int argc, char **argv) {
     bool force_console = false;
     bool force_gui = false;
     bool batch_on_start = false;
+    bool title_only_on_start = false;
+    bool show_ignored = false;
+    bool show_excluded = true;
+    std::vector<std::pair<std::string, std::string>> config_defines;
     SopCmd cmd = SopCmd::Open;
 
     static const struct option long_opts[] = {
@@ -142,6 +155,10 @@ int main(int argc, char **argv) {
         {"sop", required_argument, NULL, 'S'}, /* deprecated alias */
         {"stage-dir", required_argument, NULL, OPT_STAGE_DIR},
         {"batch", no_argument, NULL, 'b'},
+        {"title", no_argument, NULL, 't'},
+        {"show-ignored", no_argument, NULL, 'i'},
+        {"hide-excluded", no_argument, NULL, 'E'},
+        {"define", required_argument, NULL, 'D'},
         {"console", no_argument, NULL, 'c'},
         {"gui", no_argument, NULL, 'g'},
         {"chdir", required_argument, NULL, 'C'},
@@ -158,7 +175,7 @@ int main(int argc, char **argv) {
         if (optind < argc && argv[optind] && argv[optind][0] != '-') {
             break;
         }
-        int c = getopt_long(argc, argv, "+s:S:bcgC:vqh", long_opts, NULL);
+        int c = getopt_long(argc, argv, "+s:S:btiED:cgC:vqh", long_opts, NULL);
         if (c == -1) {
             break;
         }
@@ -172,6 +189,38 @@ int main(int argc, char **argv) {
         case 'b':
             batch_on_start = true;
             break;
+        case 't':
+            title_only_on_start = true;
+            break;
+        case 'i':
+            show_ignored = true;
+            break;
+        case 'E':
+            show_excluded = false;
+            break;
+        case 'D': {
+            std::string arg = optarg ? optarg : "";
+            if (arg.empty()) {
+                fputs("sopwin: -D/--define requires NAME or NAME=VALUE\n", stderr);
+                return 1;
+            }
+            const size_t eq = arg.find('=');
+            std::string name;
+            std::string value;
+            if (eq == std::string::npos) {
+                name = arg;
+                value.clear(); /* bit → true */
+            } else {
+                name = arg.substr(0, eq);
+                value = arg.substr(eq + 1);
+            }
+            if (name.empty()) {
+                fputs("sopwin: -D/--define: empty NAME\n", stderr);
+                return 1;
+            }
+            config_defines.emplace_back(std::move(name), std::move(value));
+            break;
+        }
         case 'c':
             force_console = true;
             cmd = SopCmd::Run;
@@ -244,6 +293,10 @@ int main(int argc, char **argv) {
     SopRuntimeOptions opts;
     opts.verbose = verbose;
     opts.batch = batch_on_start;
+    opts.copy_title_only = title_only_on_start;
+    opts.show_ignored = show_ignored;
+    opts.show_excluded = show_excluded;
+    opts.config_defines = std::move(config_defines);
     const std::string branch = suite_branch_from_env();
     opts.sop_dir = resolve_sop_dir(sop_dir, suite, branch, source_root);
 
@@ -260,9 +313,10 @@ int main(int argc, char **argv) {
     }
 
     if (!chdir_dir.empty()) {
-        opts.project_dir = find_project_dir(chdir_dir);
+        /* -C is an explicit project root — do not walk up to a parent .git. */
+        opts.project_dir = absolute_project_dir(chdir_dir);
     } else if (!project_arg.empty()) {
-        opts.project_dir = find_project_dir(project_arg);
+        opts.project_dir = absolute_project_dir(project_arg);
     } else {
         opts.project_dir = find_project_dir(".");
     }
@@ -284,6 +338,22 @@ int main(int argc, char **argv) {
     if (cmd == SopCmd::Run && project_arg.empty() && chdir_dir.empty()) {
         fputs("sopwin run: PROJECTDIR required\n", stderr);
         return 1;
+    }
+
+    /* Validate -D before opening the GUI / loading the full SOP. */
+    if (!opts.config_defines.empty()) {
+        std::string schema_err;
+        const SopSuiteSchema schema =
+            load_suite_schema(suite_schema_path_for_sop_dir(opts.sop_dir), &schema_err);
+        if (!schema_err.empty() && schema.empty()) {
+            fprintf(stderr, "sopwin: suite schema: %s\n", schema_err.c_str());
+            return 1;
+        }
+        std::string define_err;
+        if (!validate_suite_config_defines(schema, opts.config_defines, &define_err)) {
+            fprintf(stderr, "sopwin: %s\n", define_err.c_str());
+            return 1;
+        }
     }
 
     SopEngine engine(opts);

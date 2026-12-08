@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -148,6 +149,65 @@ bool step_satisfies_config(const SopStepRequire &req, const SopConfigState &cfg)
         if (it != cfg.bits.end() && it->second) {
             return false;
         }
+    }
+    return true;
+}
+
+bool validate_suite_config_defines(
+    const SopSuiteSchema &schema,
+    const std::vector<std::pair<std::string, std::string>> &defines, std::string *error) {
+    auto set_err = [&](const std::string &msg) {
+        if (error) {
+            *error = msg;
+        }
+        return false;
+    };
+    auto parse_bool = [](const std::string &raw, bool *out) -> bool {
+        std::string v = raw;
+        for (char &c : v) {
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+        }
+        if (v.empty() || v == "1" || v == "true" || v == "yes" || v == "on") {
+            *out = true;
+            return true;
+        }
+        if (v == "0" || v == "false" || v == "no" || v == "off") {
+            *out = false;
+            return true;
+        }
+        return false;
+    };
+
+    for (const auto &kv : defines) {
+        const std::string &name = kv.first;
+        const std::string &value = kv.second;
+        if (schema.enums.count(name)) {
+            if (value.empty()) {
+                return set_err("-D/--define " + name + ": enum requires NAME=VALUE");
+            }
+            const auto &allowed = schema.enums.at(name);
+            if (std::find(allowed.begin(), allowed.end(), value) == allowed.end()) {
+                return set_err("-D/--define " + name + "=" + value + ": value not in schema.json");
+            }
+            continue;
+        }
+        bool is_bit = false;
+        for (const std::string &b : schema.bits) {
+            if (b == name) {
+                is_bit = true;
+                break;
+            }
+        }
+        if (is_bit) {
+            bool on = false;
+            if (!parse_bool(value, &on)) {
+                return set_err("-D/--define " + name + "=" + value + ": expected true/false");
+            }
+            continue;
+        }
+        return set_err("-D/--define " + name + ": unknown (not in suite schema.json)");
     }
     return true;
 }

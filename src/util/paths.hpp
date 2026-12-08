@@ -3,7 +3,14 @@
 
 #include <string>
 
+/* Walk upward from start_dir for a .git directory; else absolute(start_dir).
+ * Used when no explicit project path was given (default cwd discovery). */
 std::string find_project_dir(const std::string &start_dir);
+
+/* Absolute, lexically normal path for an explicit -C / PROJECTDIR / Open… pick.
+ * Does not walk to a parent .git (WorldMan projects often live inside another
+ * repo). */
+std::string absolute_project_dir(const std::string &dir);
 
 /* Map LANG / LC_ALL / LC_MESSAGES to a suite branch: "default", "zh_CN", "ja". */
 std::string suite_branch_from_env();

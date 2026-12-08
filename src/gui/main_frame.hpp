@@ -15,6 +15,7 @@
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/splitter.h>
+#include <wx/timer.h>
 
 class wxSplitterEvent;
 #include <wx/statbmp.h>
@@ -74,7 +75,8 @@ private:
     std::string preview_step_id_;
     std::string last_current_step_id_;
     wxString sticky_status_;
-    size_t sticky_status_index_ = static_cast<size_t>(-1);
+    wxTimer sticky_status_timer_;
+    static constexpr int kStickyStatusMs = 12000;
     std::unique_ptr<SopStageWatcher> stage_watcher_;
     bool agent_busy_ = false;
     std::string agent_step_id_;
@@ -99,6 +101,8 @@ private:
     void OnFrameSize(wxSizeEvent &evt);
     void append_log(int level, const std::string &msg);
     void SetStatusBarMessage(const wxString &text, bool sticky = false);
+    void ClearStickyStatus();
+    void OnStickyStatusTimeout(wxTimerEvent &);
     void RefreshSuiteBadge();
     SuiteStatusBar *SuiteBar();
     void SetAgentBusy(bool busy);
@@ -192,6 +196,7 @@ private:
     void OnHelpAbout(wxCommandEvent &);
     void OnLanguagePack(wxCommandEvent &);
     void OnConfigEnum(wxCommandEvent &);
+    void OnConfigEnumCycle(wxCommandEvent &);
     void OnConfigBit(wxCommandEvent &);
     void OnConfigReset(wxCommandEvent &);
 };

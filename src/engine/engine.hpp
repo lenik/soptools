@@ -78,6 +78,8 @@ public:
     void replace_suite_config(const SopConfigState &cfg);
     /* Re-apply Require-* vs current config → exclusions / active branches. */
     void apply_suite_config();
+    /* Apply opts_.config_defines (-D/--define) over current config. false if unknown. */
+    bool apply_runtime_config_defines();
 
     SopStep *step_at(size_t index);
     const SopStep *step_at(size_t index) const;

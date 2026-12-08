@@ -166,18 +166,29 @@ void MainFrame::RefreshSuiteBadge() {
     }
 }
 
+void MainFrame::ClearStickyStatus() {
+    sticky_status_.clear();
+    sticky_status_timer_.Stop();
+}
+
+void MainFrame::OnStickyStatusTimeout(wxTimerEvent &) {
+    ClearStickyStatus();
+    RefreshStatusBar();
+}
+
 void MainFrame::SetStatusBarMessage(const wxString &text, bool sticky) {
+    if (sticky) {
+        sticky_status_ = text;
+        /* Hold across RefreshAll / ephemeral updates until timeout or ClearStickyStatus. */
+        sticky_status_timer_.StartOnce(kStickyStatusMs);
+    } else if (sticky_status_timer_.IsRunning()) {
+        /* Keep the sticky notice readable — ignore short-lived overwrites. */
+        return;
+    }
     if (SuiteStatusBar *sb = SuiteBar()) {
         sb->SetMainMessage(text);
     } else {
         SetStatusText(text);
-    }
-    if (sticky) {
-        sticky_status_ = text;
-        sticky_status_index_ = engine_->current_index();
-    } else {
-        sticky_status_.clear();
-        sticky_status_index_ = static_cast<size_t>(-1);
     }
 }
 
@@ -903,14 +914,23 @@ void MainFrame::RefreshStepView() {
 }
 
 void MainFrame::RefreshStatusBar() {
-    if (!sticky_status_.empty() && sticky_status_index_ == engine_->current_index()) {
-        SetStatusBarMessage(sticky_status_, true);
+    if (!sticky_status_.empty() && sticky_status_timer_.IsRunning()) {
+        if (SuiteStatusBar *sb = SuiteBar()) {
+            sb->SetMainMessage(sticky_status_);
+        } else {
+            SetStatusText(sticky_status_);
+        }
         return;
     }
-    sticky_status_.clear();
-    sticky_status_index_ = static_cast<size_t>(-1);
+    ClearStickyStatus();
     const SopStep *step = engine_->step_at(engine_->current_index());
-    SetStatusBarMessage(status_bar_text(step, engine_));
+    /* Non-sticky: show live step status (do not clear a concurrent sticky via the
+     * bool=false path — sticky already cleared above when timer expired). */
+    if (SuiteStatusBar *sb = SuiteBar()) {
+        sb->SetMainMessage(status_bar_text(step, engine_));
+    } else {
+        SetStatusText(status_bar_text(step, engine_));
+    }
 }
 
 void MainFrame::RefreshActionTool() {
@@ -920,7 +940,7 @@ void MainFrame::RefreshActionTool() {
     const SopStep *step = engine_->step_at(engine_->current_index());
 
     wxString label = wxString::FromUTF8("Execute");
-    const char *icon = "player-play";
+    const char *icon = "bolt"; /* distinct from Run (player-play) */
     wxString help = wxString::FromUTF8("Run this step and stay here (Ctrl+Enter)");
     wxString menu_label = wxString::FromUTF8("&Execute\tCtrl-Enter");
 

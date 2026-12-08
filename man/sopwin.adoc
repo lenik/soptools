@@ -80,6 +80,26 @@ interface with the same workflow engine.
   Start the GUI with Batch mode on (quiet Make; Code copies prompt; chat uses
   */tmp/incoming*). Same as enabling *Batch mode* (Ctrl+B) after start.
 
+*-t, --title*::
+  Start the GUI with *Copy title only* on (clipboard gets the step title instead
+  of the full prompt). Same as enabling *Copy title only* (Ctrl+T) after start.
+  (For *sopdlg*, *-t* still means window title text — that is a subcommand option.)
+
+*-i, --show-ignored*::
+  Show nodes ignored by unmet *Require-** (default: hidden). Same as View →
+  *Show ignored nodes* (Ctrl+I).
+
+*-E, --hide-excluded*::
+  Hide unchosen Select option nodes (default: shown). Same as unchecking View →
+  *Show excluded nodes* (Ctrl+E).
+
+*-D, --define* _NAME_[_=VALUE_]::
+  Set a suite *schema.json* config bit or enum for this session (repeatable).
+  Applied after *sop/status* load so CLI wins. Enums require *_NAME_=_VALUE_*
+  (value must be listed in the schema). Bits accept *_NAME_* (true) or
+  *_NAME_=_true|false|1|0|yes|no|on|off_*. Example:
+  *-D docs-source=provided -D use-figma=false*.
+
 *-c, --console*::
   Use console-only mode without a GUI.
 
@@ -87,7 +107,8 @@ interface with the same workflow engine.
   Force GUI mode even when no display is detected.
 
 *-C, --chdir* _DIR_::
-  Project directory. By default *sopwin* walks upward from the current working
+  Explicit project directory (absolute path of _DIR_; does not walk up to a
+  parent *.git*). When omitted, *sopwin* walks upward from the current working
   directory looking for *.git*; if none is found, the current directory is used.
 
 *-v, --verbose*::

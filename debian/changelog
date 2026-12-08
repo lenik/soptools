@@ -1,5 +1,29 @@
 soptools (1.3.1) unstable; urgency=medium
 
+  * sopwin -D/--define NAME[=VALUE]: set suite schema.json bits/enums from CLI
+    (overrides sop/status); -t/--title starts with Copy title only (like -b).
+  * sopwin -i/--show-ignored, -E/--hide-excluded are plain flags (no optval);
+    default: ignored hidden, excluded shown; -D illegal values exit immediately.
+  * sopwin: prefer SOURCE_ROOT suite over /usr/share (stale zh_CN + schema.json
+    was rejecting -D docs-source and failing “Failed to load SOP”).
+  * sopwin X11 clipboard: serve text/plain(+charset=utf-8) as well as
+    UTF8_STRING (GTK/Qt paste); InputOnly owner; no mutex across XLockDisplay
+    (deadlock with serve thread); reclaim after wx SetData; claim PRIMARY.
+  * sopwin F1 shortcuts: two-column icon+badge list (nm-connection-screen style).
+  * sopwin status bar: sticky messages hold ~12s across RefreshAll; Ctrl+B
+    shows “Enabled/Disabled Batch mode — …”; Ctrl+T names Copy title only.
+  * sopwin Config: Ctrl+1…9 — enum submenu “Switch to next” (cycles), then bits;
+    Reset is always Ctrl+0.
+  * sopwin shortcuts: F8 Make, F9 Pause, F7 Back; Ctrl+D Design; Ctrl+H Reveal
+    hidden; Ctrl+E Show excluded; Ctrl+I Show ignored.
+  * sopwin global hotkeys: Win+Shift+F8 Make, Win+Shift+F7 Back (was F12/F11);
+    call XInitThreads before GTK; log XGrabKey BadAccess conflicts.
+  * sopwin: stop double-firing F5/F7/F8/F9 (menu \taccel + AcceleratorTable);
+    Batch F8 Make was skipping the clipboard copy step.
+  * sopwin: Config / Ctrl+B / Ctrl+T update the status bar (Enabled/Disabled…);
+    Execute toolbar/menu uses bolt (distinct from Run’s player-play).
+  * sopwin -C DIR: use DIR as the project root (no walk to a parent .git);
+    titlebar shows that path (e.g. …/soptools/tmp).
   * sopwin Help → Legends: dialog explaining graph overlays (state icons,
     kind badges, role icons) and colour dots (node fills, join discs, edges).
   * sopwin Config: leaf items get Ctrl+1…9 then Ctrl+0 in menu order (enums,

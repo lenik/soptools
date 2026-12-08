@@ -10,6 +10,10 @@
 #include "gui/theme.hpp"
 #include "engine/stage_files.hpp"
 
+#if defined(__WXGTK__) || defined(__WXGTK3__)
+#include <X11/Xlib.h>
+#endif
+
 #include <wx/button.h>
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
@@ -463,10 +467,17 @@ wxIMPLEMENT_APP_NO_MAIN(SoptoolsApp);
 int run_gui_mode(SopEngine &engine, int argc, char **argv) {
     g_gui_mode = GuiEntryMode::Main;
     g_sop_engine = &engine;
+#if defined(__WXGTK__) || defined(__WXGTK3__)
+    /* Before GTK/wx open a Display — required for XGrabKey + clipboard threads. */
+    XInitThreads();
+#endif
     return wxEntry(argc, argv);
 }
 
 int run_sopdlg_mode(int argc, char **argv) {
+#if defined(__WXGTK__) || defined(__WXGTK3__)
+    XInitThreads();
+#endif
     g_gui_mode = GuiEntryMode::SopDlg;
     g_sopdlg = SopDlgOpts{};
     enum { OPT_PASTE = 300, OPT_CONFIRM = 301, OPT_STAGE = 302, OPT_EXPECTED = 303 };

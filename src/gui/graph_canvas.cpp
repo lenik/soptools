@@ -610,7 +610,7 @@ void SopGraphCanvas::ShowNodeContextMenu(const wxPoint &screen_pos, const std::s
         move_item->Enable(false);
     }
     wxString cmd_label = wxString::FromUTF8("Execute");
-    const char *cmd_icon = "player-play";
+    const char *cmd_icon = "bolt"; /* distinct from Run (player-play) */
     if (step.is_paste_get()) {
         cmd_label = wxString::FromUTF8("Get");
         cmd_icon = "download";

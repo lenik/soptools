@@ -348,7 +348,7 @@ void MainFrame::DoBack(bool from_hotkey) {
         }
         return;
     }
-    sticky_status_.clear();
+    ClearStickyStatus();
     const std::string prev = engine_->current_step_id();
     engine_->retreat();
     const std::string now = engine_->current_step_id();
@@ -375,7 +375,7 @@ void MainFrame::NotifyMakeAdvanced(bool /*from_hotkey*/) {
 
 void MainFrame::DoMake(bool /*from_hotkey*/) {
     /* GUI owns toasts: helpers return GuiNote / status; we notify here. */
-    sticky_status_.clear();
+    ClearStickyStatus();
     const SopStep *step0 = engine_->step_at(engine_->current_index());
     const std::string sid0 = engine_->current_step_id();
     append_log(1, std::string("make: begin sid=") + (sid0.empty() ? "(none)" : sid0) +
@@ -535,11 +535,17 @@ void MainFrame::OnBatchMode(wxCommandEvent & /*evt*/) {
     }
     ensure_sop_incoming_dir(nullptr);
     append_log(1, batch_mode_ ? "batch mode enabled" : "batch mode disabled");
-    NotifyUser(wxString::FromUTF8("Batch"),
-               batch_mode_ ? wxString::FromUTF8(
-                                 "enabled — no dialogs; Code copies prompt to clipboard; "
-                                 "chat uses /tmp/incoming.")
-                           : wxString::FromUTF8("disabled — dialogs restored."));
+    const wxString detail =
+        batch_mode_ ? wxString::FromUTF8(
+                          "no dialogs; Code copies prompt to clipboard; chat uses /tmp/incoming.")
+                    : wxString::FromUTF8("dialogs restored.");
+    const wxString status =
+        wxString::Format(wxString::FromUTF8("%s Batch mode — %s"),
+                         batch_mode_ ? wxString::FromUTF8("Enabled") : wxString::FromUTF8("Disabled"),
+                         detail);
+    NotifyUser(wxString::FromUTF8("Batch"), status);
+    /* NotifyUser also sets sticky; re-assert full wording after toast. */
+    SetStatusBarMessage(status, true);
 }
 
 void MainFrame::OnCopyTitleOnly(wxCommandEvent &evt) {
@@ -548,6 +554,15 @@ void MainFrame::OnCopyTitleOnly(wxCommandEvent &evt) {
         GetMenuBar()->Check(ID_COPY_TITLE_ONLY, copy_title_only_);
     }
     append_log(1, copy_title_only_ ? "copy title only enabled" : "copy title only disabled");
+    const wxString detail =
+        copy_title_only_ ? wxString::FromUTF8("clipboard gets step title only.")
+                         : wxString::FromUTF8("clipboard gets the full prompt.");
+    SetStatusBarMessage(
+        wxString::Format(wxString::FromUTF8("%s Copy title only — %s"),
+                         copy_title_only_ ? wxString::FromUTF8("Enabled")
+                                          : wxString::FromUTF8("Disabled"),
+                         detail),
+        true);
 }
 
 void MainFrame::OnHotkeyBack(wxCommandEvent &) { DoBack(true); }
@@ -555,7 +570,7 @@ void MainFrame::OnHotkeyBack(wxCommandEvent &) { DoBack(true); }
 void MainFrame::OnHotkeyMake(wxCommandEvent &) {
     /* Do not Raise — stay in the user’s current window; toast reports result. */
     append_log(2, "make: global hotkey OnHotkeyMake");
-    DoMake(false);
+    DoMake(true);
 }
 
 void MainFrame::OnExecute(wxCommandEvent &) {
@@ -668,7 +683,8 @@ void MainFrame::SetDesignMode(bool enabled) {
         graph_->SetDesignMode(enabled);
     }
     SetStatusBarMessage(enabled ? wxString::FromUTF8("Design mode on — drag nodes to rearrange.")
-                                : wxString::FromUTF8("Design mode off — auto layout restored."));
+                                : wxString::FromUTF8("Design mode off — auto layout restored."),
+                        true);
 }
 
 void MainFrame::OnToggleDesignMode(wxCommandEvent &) { SetDesignMode(!design_mode_); }
@@ -745,7 +761,7 @@ void MainFrame::OnOpenProject(wxCommandEvent &) {
         return;
     }
     graph_layout_dirty_ = true;
-    sticky_status_.clear();
+    ClearStickyStatus();
     UpdateWindowTitle();
     StartStageWatcher();
     RebuildConfigMenu();
@@ -775,7 +791,7 @@ void MainFrame::OnRevertProject(wxCommandEvent &) {
         return;
     }
     graph_layout_dirty_ = true;
-    sticky_status_.clear();
+    ClearStickyStatus();
     RefreshAll();
     SetStatusBarMessage(wxString::FromUTF8("Project reverted."));
 }
@@ -791,7 +807,7 @@ void MainFrame::OnLoadSop(wxCommandEvent &) {
         return;
     }
     graph_layout_dirty_ = true;
-    sticky_status_.clear();
+    ClearStickyStatus();
     RebuildConfigMenu();
     RefreshAll();
     SyncLanguageMenu();
@@ -844,8 +860,9 @@ void MainFrame::RebuildConfigMenu() {
         return;
     }
 
-    /* Leaf items get Ctrl+1 … Ctrl+9, then Ctrl+0 — stop when digits are used up. */
-    static const char kDigits[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9', '0'};
+    /* Enum “Switch to next” items and bit leaves share Ctrl+1…9.
+     * Reset to defaults is always Ctrl+0. */
+    static const char kDigits[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
     int accel_i = 0;
     auto next_accel_suffix = [&]() -> wxString {
         if (accel_i >= static_cast<int>(sizeof(kDigits))) {
@@ -857,7 +874,7 @@ void MainFrame::RebuildConfigMenu() {
 
     int ei = 0;
     for (const auto &kv : schema.enums) {
-        if (ei >= 32) {
+        if (ei >= ID_CONFIG_ENUM_CYCLE_COUNT) {
             break;
         }
         config_enum_names_.push_back(kv.first);
@@ -867,12 +884,14 @@ void MainFrame::RebuildConfigMenu() {
         for (size_t vi = 0; vi < kv.second.size() && vi < static_cast<size_t>(ID_CONFIG_ENUM_STRIDE); vi++) {
             const std::string &val = kv.second[vi];
             const int id = ID_CONFIG_ENUM_BASE + ei * ID_CONFIG_ENUM_STRIDE + static_cast<int>(vi);
-            wxString label = wxString::FromUTF8(suite_label(schema, val, loc)) + next_accel_suffix();
-            auto *ri = sub->AppendRadioItem(id, label);
+            auto *ri = sub->AppendRadioItem(id, wxString::FromUTF8(suite_label(schema, val, loc)));
             if (val == cur) {
                 ri->Check(true);
             }
         }
+        sub->AppendSeparator();
+        sub->Append(ID_CONFIG_ENUM_CYCLE_BASE + ei,
+                    wxString::FromUTF8("Switch to next") + next_accel_suffix());
         config_menu_->AppendSubMenu(sub, wxString::FromUTF8(suite_label(schema, kv.first, loc)));
         ei++;
     }
@@ -893,7 +912,8 @@ void MainFrame::RebuildConfigMenu() {
         bi++;
     }
     config_menu_->AppendSeparator();
-    config_menu_->Append(ID_CONFIG_RESET, wxString::FromUTF8("Reset to defaults") + next_accel_suffix());
+    config_menu_->Append(ID_CONFIG_RESET,
+                         wxString::FromUTF8("Reset to defaults") + wxString::FromUTF8("\tCtrl-0"));
 }
 
 void MainFrame::SyncConfigMenu() {
@@ -948,10 +968,56 @@ void MainFrame::OnConfigEnum(wxCommandEvent &evt) {
         vi >= static_cast<int>(eit->second.size())) {
         return;
     }
-    engine_->set_suite_enum(ename, eit->second[static_cast<size_t>(vi)]);
+    const std::string &value = eit->second[static_cast<size_t>(vi)];
+    engine_->set_suite_enum(ename, value);
     graph_layout_dirty_ = true;
     RefreshAll();
     SyncConfigMenu();
+    {
+        const auto &schema = engine_->suite_schema();
+        const std::string loc = ConfigLabelLocale();
+        SetStatusBarMessage(
+            wxString::Format(wxString::FromUTF8("%s → %s"),
+                             wxString::FromUTF8(suite_label(schema, ename, loc)),
+                             wxString::FromUTF8(suite_label(schema, value, loc))),
+            true);
+    }
+}
+
+void MainFrame::OnConfigEnumCycle(wxCommandEvent &evt) {
+    const int ei = evt.GetId() - ID_CONFIG_ENUM_CYCLE_BASE;
+    if (ei < 0 || ei >= static_cast<int>(config_enum_names_.size())) {
+        return;
+    }
+    const std::string &ename = config_enum_names_[static_cast<size_t>(ei)];
+    const auto eit = engine_->suite_schema().enums.find(ename);
+    if (eit == engine_->suite_schema().enums.end() || eit->second.empty()) {
+        return;
+    }
+    const auto cit = engine_->suite_config().enums.find(ename);
+    const std::string cur = cit != engine_->suite_config().enums.end() ? cit->second : "";
+    size_t ix = 0;
+    for (size_t i = 0; i < eit->second.size(); i++) {
+        if (eit->second[i] == cur) {
+            ix = i;
+            break;
+        }
+    }
+    const size_t next = (ix + 1) % eit->second.size();
+    const std::string &value = eit->second[next];
+    engine_->set_suite_enum(ename, value);
+    graph_layout_dirty_ = true;
+    RefreshAll();
+    SyncConfigMenu();
+    {
+        const auto &schema = engine_->suite_schema();
+        const std::string loc = ConfigLabelLocale();
+        SetStatusBarMessage(
+            wxString::Format(wxString::FromUTF8("%s → %s"),
+                             wxString::FromUTF8(suite_label(schema, ename, loc)),
+                             wxString::FromUTF8(suite_label(schema, value, loc))),
+            true);
+    }
 }
 
 void MainFrame::OnConfigBit(wxCommandEvent &evt) {
@@ -961,10 +1027,20 @@ void MainFrame::OnConfigBit(wxCommandEvent &evt) {
         return;
     }
     const bool on = evt.IsChecked();
-    engine_->set_suite_bit(config_bit_names_[static_cast<size_t>(bi)], on);
+    const std::string &bit = config_bit_names_[static_cast<size_t>(bi)];
+    engine_->set_suite_bit(bit, on);
     graph_layout_dirty_ = true;
     RefreshAll();
     SyncConfigMenu();
+    {
+        const auto &schema = engine_->suite_schema();
+        const std::string loc = ConfigLabelLocale();
+        SetStatusBarMessage(
+            wxString::Format(wxString::FromUTF8("%s: %s"),
+                             on ? wxString::FromUTF8("Enabled") : wxString::FromUTF8("Disabled"),
+                             wxString::FromUTF8(suite_label(schema, bit, loc))),
+            true);
+    }
 }
 
 void MainFrame::OnConfigReset(wxCommandEvent &) {
@@ -1004,7 +1080,7 @@ void MainFrame::SwitchLanguagePack(const std::string &lang) {
         return;
     }
     graph_layout_dirty_ = true;
-    sticky_status_.clear();
+    ClearStickyStatus();
     RefreshAll();
     RefreshSuiteBadge();
     SyncLanguageMenu();

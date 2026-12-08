@@ -148,21 +148,21 @@ bool copy_text_to_clipboard(const wxString &text) {
         return false;
     }
 
-    /* Xlib CLIPBOARD owner — works without focusing sopwin. */
-    if (!x_clipboard_set_utf8(utf8)) {
-        /* Fallback: wx (often fails when unfocused). */
-        if (!wxTheClipboard->Open()) {
-            return false;
-        }
+    /* Prefer Xlib CLIPBOARD owner (serves MIME + UTF8_STRING while unfocused).
+     * Also push to wx so in-process paste / clipboard managers see a store. */
+    const bool x_ok = x_clipboard_set_utf8(utf8);
+    bool wx_ok = false;
+    if (wxTheClipboard->Open()) {
         wxTheClipboard->Clear();
-        const bool ok = wxTheClipboard->SetData(new wxTextDataObject(text));
+        wx_ok = wxTheClipboard->SetData(new wxTextDataObject(text));
         wxTheClipboard->Flush();
         wxTheClipboard->Close();
-        if (!ok) {
-            return false;
-        }
     }
-    return true;
+    /* Re-claim after wx — GTK may steal CLIPBOARD during SetData/Flush. */
+    if (x_ok) {
+        x_clipboard_set_utf8(utf8);
+    }
+    return x_ok || wx_ok;
 }
 
 wxString status_bar_text(const SopStep *step, SopEngine *engine) {
@@ -302,33 +302,6 @@ wxStaticText *MakeSectionTitle(wxWindow *parent, const wxString &title) {
     font.MakeBold();
     label->SetFont(font);
     return label;
-}
-
-void AddShortcutRows(wxWindow *parent, wxFlexGridSizer *grid,
-                     std::initializer_list<std::pair<const char *, const char *>> rows) {
-    for (const auto &row : rows) {
-        auto *key = new wxStaticText(parent, wxID_ANY, wxString::FromUTF8(row.first));
-        wxFont key_font = key->GetFont();
-        key_font.MakeBold();
-        key->SetFont(key_font);
-        grid->Add(key, 0, wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL);
-        grid->Add(new wxStaticText(parent, wxID_ANY, wxString::FromUTF8(row.second)), 0,
-                wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
-    }
-}
-
-wxPanel *MakeShortcutSection(wxWindow *parent, const wxString &title,
-                             std::initializer_list<std::pair<const char *, const char *>> rows) {
-    auto *panel = new wxPanel(parent);
-    panel->SetBackgroundColour(parent->GetBackgroundColour());
-    auto *section = new wxBoxSizer(wxVERTICAL);
-    section->Add(MakeSectionTitle(panel, title), 0, wxBOTTOM, 6);
-    auto *grid = new wxFlexGridSizer(2, 12, 4);
-    grid->AddGrowableCol(1);
-    AddShortcutRows(panel, grid, rows);
-    section->Add(grid, 0, wxEXPAND);
-    panel->SetSizer(section);
-    return panel;
 }
 
 wxMenuItem *AppendIconMenuItem(wxMenu *menu, int id, const wxString &label, const char *tabler) {

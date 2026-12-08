@@ -37,8 +37,23 @@ bool path_is_directory(const fs::path &p) {
 
 } /* namespace */
 
+std::string absolute_project_dir(const std::string &dir) {
+    const fs::path start = dir.empty() ? fs::current_path() : fs::path(dir);
+    std::error_code ec;
+    const fs::path abs = fs::absolute(start, ec);
+    if (ec) {
+        return start.lexically_normal().string();
+    }
+    /* weakly_canonical resolves .. and symlinks when the path exists. */
+    const fs::path canon = fs::weakly_canonical(abs, ec);
+    if (!ec) {
+        return canon.string();
+    }
+    return abs.lexically_normal().string();
+}
+
 std::string find_project_dir(const std::string &start_dir) {
-    fs::path cur = fs::absolute(start_dir.empty() ? fs::current_path() : fs::path(start_dir));
+    fs::path cur = fs::path(absolute_project_dir(start_dir));
     std::error_code ec;
     while (!cur.empty()) {
         if (fs::exists(cur / ".git", ec)) {
@@ -49,7 +64,7 @@ std::string find_project_dir(const std::string &start_dir) {
         }
         cur = cur.parent_path();
     }
-    return fs::absolute(start_dir.empty() ? fs::current_path() : fs::path(start_dir)).string();
+    return absolute_project_dir(start_dir);
 }
 
 std::string suite_branch_from_env() {
@@ -72,17 +87,19 @@ std::string resolve_suite_sop_dir(const std::string &suite, const std::string &b
                                   const std::string &source_root) {
     const std::string suite_name = suite.empty() ? "worldman" : suite;
     std::string br = branch.empty() ? suite_branch_from_env() : branch;
+    /* Prefer SOURCE_ROOT / cwd over SOP_PKGDATADIR so a newer in-tree suite
+     * (and its parent schema.json) wins over a stale installed package. */
     std::vector<fs::path> candidates = {
         fs::path(source_root) / "suite" / suite_name / br,
         fs::current_path() / "suite" / suite_name / br,
     };
-#ifdef SOP_PKGDATADIR
-    candidates.insert(candidates.begin(), fs::path(SOP_PKGDATADIR) / "suite" / suite_name / br);
-#endif
 #ifdef SOP_BUILTIN_DIR
     if (suite_name == "worldman" && br == "default" && path_is_directory(SOP_BUILTIN_DIR)) {
-        candidates.insert(candidates.begin(), SOP_BUILTIN_DIR);
+        candidates.push_back(SOP_BUILTIN_DIR);
     }
+#endif
+#ifdef SOP_PKGDATADIR
+    candidates.push_back(fs::path(SOP_PKGDATADIR) / "suite" / suite_name / br);
 #endif
     /* Fall back to default branch if LANG branch is missing. */
     if (br != "default") {

@@ -155,6 +155,13 @@ struct SopRuntimeOptions {
     bool console = false;
     /* GUI: start with Batch mode on (-b / --batch). */
     bool batch = false;
+    /* GUI: start with Copy title only on (-t / --title). */
+    bool copy_title_only = false;
+    /* View: ignored off, excluded on (-i / -E; defaults match menu). */
+    bool show_ignored = false;
+    bool show_excluded = true;
+    /* CLI -D/--define NAME[=VALUE] for suite schema.json bits/enums (after status). */
+    std::vector<std::pair<std::string, std::string>> config_defines;
 };
 
 SopRole parse_role_slug(const std::string &slug);

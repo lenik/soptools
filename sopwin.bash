@@ -6,7 +6,7 @@ _sopwin()
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    opts="-s --suite -S --sop-dir -c --console -g --gui -C --chdir -v --verbose -q --quiet -h --help --version"
+    opts="-s --suite -S --sop-dir -b --batch -t --title -i --show-ignored -E --hide-excluded -D --define -c --console -g --gui -C --chdir -v --verbose -q --quiet -h --help --version"
     cmds="open run sopdlg copydlg edit version"
 
     case "${prev}" in
