@@ -5,6 +5,16 @@ Shipped projects pin the template they ran in `sop/template-version` (written
 by step `010`). Use this file + [`RETROFIT-zh_CN.md`](./RETROFIT-zh_CN.md) to
 self-iterate when the pack moves ahead.
 
+## 2.5.0 — 2026-12-09
+
+- Config bit **`doc-ready`** (default `false`): when on, all `chat` steps are
+  excluded via `Require-None: doc-ready` (skip ChatGPT; keep code/figm tracks).
+- Chat / `.get` headers: move `Discard:` modelines to the top of the header
+  block (before `Require-*` / `Save-As` / …).
+- Step `004` early gates (in order): allow if `.figma/` exists; stop (ok) if
+  `sop/` already exists; stop (exit 2) if root `package.json` is missing;
+  otherwise allow scoop into `web/`.
+
 ## 2.4.0 — 2026-11-21
 
 - Suite `schema.json` config: bits/enums drive step enablement via

@@ -1,8 +1,9 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-None: doc-ready
 Save-As: sop/PRD.md
 File-Link: inode
 Parse: multi-parts
-Discard: -*- mode: markdown -*-
-Discard: vim: set ft=markdown :
 Append-To: sop/TUC.md from TUC*.md (delete)
 Append-To: sop/NTC.md from NTC*.md (delete)
 Append-To: sop/ECS.md from ECS*.md (delete)

@@ -18,6 +18,25 @@ set -euo pipefail
 
 set_progress 5%
 
+# Early gates (order matters):
+#   1. allow if Figma-generated (.figma/ present)
+#   2. stop if already complete (sop/ present)
+#   3. stop if project type mismatch (no root package.json)
+#   4. otherwise allow (e.g. Codex root app to scoop into web/)
+if [ -d .figma ]; then
+    sop_log 1 "Figma export detected (.figma/); allowing layout."
+elif [ -d sop ]; then
+    set_progress 100%
+    sop_log 1 "sop/ already present; layout already complete — stop."
+    exit 0
+elif [ ! -f package.json ]; then
+    set_progress 100%
+    sop_log 1 "No package.json at project root; not a front-end project — stop."
+    exit 2
+else
+    sop_log 1 "Root package.json present; allowing layout scoop into web/."
+fi
+
 # Seed project sop/themes/ from the WorldMan suite attachment.
 # Attachment lives at suite/worldman/themes/ (sibling of language branches).
 # The copy is a project fork (palettes + scripts/generate-theme-css.mjs) that

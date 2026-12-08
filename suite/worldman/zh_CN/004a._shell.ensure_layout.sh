@@ -16,6 +16,25 @@ set -euo pipefail
 
 set_progress 5%
 
+# 前置条件（顺序固定）：
+#   1. 若已是 Figma 导出（存在 .figma/）→ 允许
+#   2. 若已完成（存在 sop/）→ 停止
+#   3. 若项目类型不符（根目录无 package.json）→ 停止
+#   4. 否则允许（例如 Codex 在根目录创建的应用，待收进 web/）
+if [ -d .figma ]; then
+    sop_log 1 "Figma export detected (.figma/); allowing layout."
+elif [ -d sop ]; then
+    set_progress 100%
+    sop_log 1 "sop/ already present; layout already complete — stop."
+    exit 0
+elif [ ! -f package.json ]; then
+    set_progress 100%
+    sop_log 1 "No package.json at project root; not a front-end project — stop."
+    exit 2
+else
+    sop_log 1 "Root package.json present; allowing layout scoop into web/."
+fi
+
 # 从 WorldMan suite 附件播种项目的 sop/themes/。
 # 附件位于 suite/worldman/themes/（与各语言分支同级）。
 # 拷贝是项目 fork（色板 + scripts/generate-theme-css.mjs），可随产品演进；

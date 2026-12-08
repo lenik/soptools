@@ -3,10 +3,11 @@
         "color": [ "red", "green", "blue" ]
     },
 
-    "bits": [ "use-figma" ],
+    "bits": [ "use-figma", "doc-ready" ],
 
     "%default": {
-        "use-figma": true
+        "use-figma": true,
+        "doc-ready": false
     },
 
     "%label": {
@@ -14,7 +15,8 @@
         "red": "Red",
         "green": "Green",
         "blue": "Blue",
-        "use-figma": "Use Figma in the process"
+        "use-figma": "Use Figma in the process",
+        "doc-ready": "Docs already ready (skip ChatGPT)"
     },
 
     "%label.zh_CN": {
@@ -22,6 +24,7 @@
         "red": "红色",
         "green": "绿色",
         "blue": "蓝色",
-        "use-figma": "在过程中使用 Figma"
+        "use-figma": "在过程中使用 Figma",
+        "doc-ready": "文档已就绪（跳过 ChatGPT）"
     }
 }

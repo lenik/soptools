@@ -1,6 +1,7 @@
-Save-As: prisma/schema.prisma
 Discard: -*- mode: markdown -*-
 Discard: vim: set ft=markdown :
+Require-None: doc-ready
+Save-As: prisma/schema.prisma
 
 # 创建 Prisma schema
 

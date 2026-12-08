@@ -71,13 +71,14 @@ extend: previous
 Chat 步骤用扩展名 `.get`。可选 RFC822 风格文件头（名称不分大小写），空行后是提示词正文。编辑器 modeline 等用 `Discard:` 写出，sopwin 会忽略。
 
 ```text
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-None: doc-ready
 Save-As: sop/PRD.md
 File-Link: inode
 Parse: multi-parts
 Interaction: none
 Append-To: sop/TUC.md from TUC*.md (delete)
-Discard: -*- mode: markdown -*-
-Discard: vim: set ft=markdown :
 
 # 提示词标题
 ...
@@ -90,7 +91,10 @@ Discard: vim: set ft=markdown :
 - `Append-To` — `dest from Pattern [(delete)]`；拖放/暂存附件若匹配 `Pattern`（如 `TUC*.md`），Accept 时合并进 `dest`；`(delete)` 删除源文件
 - 正文标记 — `<select title="…">` / `<option>…`（运行前择一）；`<optional title="…">…</optional>`（运行前是否纳入）；`<input title="…">…</input>`（运行前多行自由文本；标签内为默认值）；`\response` 展开为最近一次 Chat 回答
 - YAML / shell `# parent:` — 图上父步骤短 id（`001a`、`004a`）；默认=上一序号全部变体。步骤写**多个** parent 时改写为共享 **join hub**（`hub1`…；相同父集合复用）。只有 hub 保留多父；步骤只保留单父。Hub 的父节点**纵向排列**，再扇出到各子节点。
-- `Discard` — sopwin 忽略（编辑器 modeline、备注等）
+- `Discard` — sopwin 忽略（编辑器 modeline、备注等）。modeline 放在文件头**最上方**。
+- `Require-Any` / `Require-None` / `Require-<enum>` — suite `schema.json` 配置门控。
+  Chat 步骤使用 `Require-None: doc-ready`：Config 位 **doc-ready**（默认关）打开时
+  隐藏 ChatGPT 节点（文档已就绪）。
 
 运行 chat 步骤时，sopwin 调用 `sop/AGENTS` 里的 `chat` 代理（默认：`sopwin sopdlg --paste`）。这是伪代理对话框：复制提示、采集回复，Accept 时应用 `Save-As` / `Append-To`，并把回答存到 `sop/<seq>/`（`seq` 去掉前导 0）。正文可在代理运行前使用 `\response` 与 `<select>`。
 

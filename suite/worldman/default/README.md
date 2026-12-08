@@ -67,13 +67,14 @@ extend: previous
 Chat steps use extension `.get`. They begin with optional RFC822-style headers (names case-insensitive), then a blank line, then the prompt body. Use `Discard:` for editor modelines and other ignored lines.
 
 ```text
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-None: doc-ready
 Save-As: sop/PRD.md
 File-Link: inode
 Parse: multi-parts
 Interaction: none
 Append-To: sop/TUC.md from TUC*.md (delete)
-Discard: -*- mode: markdown -*-
-Discard: vim: set ft=markdown :
 
 # prompt title
 ...
@@ -87,7 +88,11 @@ Discard: vim: set ft=markdown :
 - Body markup — `<select title="…">` / `<option>…` (choose one before run); `<optional title="…">…</optional>` (yes/no include before run); `<input title="…">…</input>` (multiline free text before run; inner text is the default); `\response` expands to the nearest prior chat response
 - YAML / shell `# parent:` — short ids (`001a`, `004a`) listing graph parents; default = all variants of the previous seq. A step listing **multiple** parents is rewritten to a shared **join hub** (`hub1`…; same parent set → reuse). Only hubs keep multi-parent; steps keep a single parent. Hub parents are laid out **vertically**; the hub fans out to each child.
 
-- `Discard` — ignored by sopwin (editor modelines, notes, …)
+- `Discard` — ignored by sopwin (editor modelines, notes, …). Put modelines at the
+  **top** of the header block.
+- `Require-Any` / `Require-None` / `Require-<enum>` — suite `schema.json` config
+  gates. Chat steps use `Require-None: doc-ready` so Config bit **doc-ready**
+  (default off) hides ChatGPT nodes when docs are already ready.
 When a chat step runs, sopwin invokes the `chat` agent from `sop/AGENTS`
 (default: `sopwin sopdlg --paste`). The agent is a pseudo-agent dialog: it copies
 the prompt, captures the reply, applies `Save-As` / `Append-To` on Accept, and

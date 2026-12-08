@@ -1,6 +1,7 @@
-Save-As: prisma/seed.ts
 Discard: -*- mode: markdown -*-
 Discard: vim: set ft=markdown :
+Require-None: doc-ready
+Save-As: prisma/seed.ts
 
 # Create seed data
 

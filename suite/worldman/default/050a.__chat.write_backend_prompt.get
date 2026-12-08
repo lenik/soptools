@@ -1,8 +1,9 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-None: doc-ready
 Save-As: sop/Backend implementation prompt.md
 Parse: multi-parts
 Interaction: select
-Discard: -*- mode: markdown -*-
-Discard: vim: set ft=markdown :
 
 # Write Codex prompt for backend implementation
 
