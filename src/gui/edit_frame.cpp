@@ -8,7 +8,6 @@
 #include "gui/theme.hpp"
 #include "model/model.hpp"
 
-#include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/choice.h>
 #include <wx/frame.h>
@@ -41,13 +40,13 @@ public:
         SetBackgroundColour(ios_bg());
         auto *tb = CreateToolBar();
         tb->AddTool(wxID_NEW, wxString::FromUTF8("New"),
-                    wxArtProvider::GetBitmap(wxART_NEW, wxART_TOOLBAR));
+                    tabler_icon("plus", wxSize(24, 24)));
         tb->AddTool(wxID_SAVE, wxString::FromUTF8("Save"),
-                    wxArtProvider::GetBitmap(wxART_FILE_SAVE, wxART_TOOLBAR));
+                    tabler_icon("device-floppy", wxSize(24, 24)));
         tb->AddTool(wxID_DELETE, wxString::FromUTF8("Delete"),
-                    wxArtProvider::GetBitmap(wxART_DELETE, wxART_TOOLBAR));
+                    tabler_icon("trash", wxSize(24, 24)));
         tb->AddTool(wxID_REFRESH, wxString::FromUTF8("Reload"),
-                    wxArtProvider::GetBitmap(wxART_REDO, wxART_TOOLBAR));
+                    tabler_icon("refresh", wxSize(24, 24)));
         tb->Realize();
         Bind(wxEVT_TOOL, &SopEditorFrame::OnNew, this, wxID_NEW);
         Bind(wxEVT_TOOL, &SopEditorFrame::OnSave, this, wxID_SAVE);

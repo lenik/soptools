@@ -153,6 +153,8 @@ struct SopRuntimeOptions {
     int verbose = 0;
     bool gui = true;
     bool console = false;
+    /* GUI: start with Batch mode on (-b / --batch). */
+    bool batch = false;
 };
 
 SopRole parse_role_slug(const std::string &slug);

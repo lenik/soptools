@@ -99,6 +99,7 @@ wxwidgets = declare_dependency(
     link_args: wx_libs,
 )
 x11_dep = dependency('x11', required: true)
+gio_dep = dependency('gio-2.0', required: true)
 
 app_sources = [
     'src/sopwin.cpp',
@@ -123,6 +124,7 @@ app_sources = [
     'src/gui/display_util.cpp',
     'src/gui/theme.cpp',
     'src/gui/notify.cpp',
+    'src/gui/x_clipboard.cpp',
     'src/gui/global_hotkeys.cpp',
     'src/gui/suite_status_bar.cpp',
     'src/gui/main_frame.cpp',
@@ -147,7 +149,7 @@ executable(
     'sopwin',
     app_sources,
     include_directories: inc,
-    dependencies: [bas_cpp_dep, wxwidgets, x11_dep],
+    dependencies: [bas_cpp_dep, wxwidgets, x11_dep, gio_dep],
     cpp_args: cpp_args_bas,
     install: true,
     install_dir: bindir,

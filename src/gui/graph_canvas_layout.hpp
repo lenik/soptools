@@ -19,7 +19,7 @@
 constexpr int kColGap = 28;
 constexpr int kBranchGap = 20;
 constexpr int kBranchColGap = kColGap * 2;
-constexpr int kHubColW = 20;
+constexpr int kHubColW = 12;
 constexpr int kHubGap = 24; /* parent-stack ↔ hub ↔ following column */
 constexpr int kMarginX = 48;
 constexpr int kMarginY = 36;
@@ -34,15 +34,26 @@ constexpr int kMinNodeH = 40;
 constexpr int kTextLeft = 30;
 constexpr int kPadX = 8;
 constexpr int kPadY = 8;
-constexpr int kStatusW = 16;
+constexpr int kStatusW = 16; /* reserved right margin for state icon */
+constexpr int kStateIconHit = 18; /* clickable state-icon box */
 constexpr int kRouteStub = 10;
 constexpr int kRouteCornerGraph = 8;
 constexpr int kColBoxPad = 12;
 constexpr int kWrapGutter = 28;
+/* First column X — leave kWrapGutter so Z-wrap's left fold (node.x - gutter)
+ * stays inside the content bbox that CenterPan keeps on-screen with the nodes.
+ * Right side: row budget also reserves kWrapGutter for the exit fold. */
+constexpr int kFlowLeft = kMarginX + kWrapGutter;
 
 enum class NodePortSide { Left, Right, Top, Bottom };
 
-extern const wxString kCheckMark;
+/* Per-node run/enablement glyph (bottom-right). */
+enum class NodeStateIconKind {
+    Enabled,   /* green dot */
+    Disabled,  /* gray dot */
+    Succeeded, /* green check */
+    Failed,    /* red cross */
+};
 
 struct NodeMeasure {
     wxSize size;
@@ -63,7 +74,10 @@ wxBitmap RoleBitmap(const SopStep &step, const wxSize &size);
 wxString SimplifiedTitle(const SopStep &step);
 wxFont NodeFont(const wxFont &base);
 wxString WrapTitle(wxDC &dc, const wxString &text, int max_text_w, int max_lines, int &line_count);
-void DrawErrorMark(wxGraphicsContext *gc, double x, double y);
+NodeStateIconKind NodeStateIconFor(const SopGraphNode &node);
+/* Graph-space hit box for the bottom-right state icon. */
+wxRect NodeStateIconGraphRect(const SopGraphNode &node);
+void DrawNodeStateIcon(wxGraphicsContext *gc, const wxRect &node_rect, NodeStateIconKind kind);
 /* Top-right kind badge: V = variant (inputs); hollow △ = plain fixed. */
 void DrawNodeKindBadge(wxGraphicsContext *gc, const wxRect &node_rect, bool has_input_variables);
 wxPoint NodeLeftPort(const wxPoint &pos, const wxSize &size);

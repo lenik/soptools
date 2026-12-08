@@ -16,7 +16,6 @@
 #include "util/paths.hpp"
 
 #include <wx/wx.h>
-#include <wx/artprov.h>
 #include <wx/filedlg.h>
 #include <wx/textdlg.h>
 #include <wx/scrolwin.h>
@@ -123,10 +122,17 @@ void MainFrame::SetLoggingVisible(bool visible) {
         work_splitter_->Layout();
         work_splitter_->UpdateSize();
     }
-    if (splitter_ && splitter_->IsSplit() && graph_split_sash_ > 0) {
-        ignore_graph_sash_event_ = true;
-        splitter_->SetSashPosition(graph_split_sash_);
-        ignore_graph_sash_event_ = false;
+    if (splitter_ && splitter_->IsSplit()) {
+        const int client_h = splitter_->GetClientSize().y;
+        const int min_pane = splitter_->GetMinimumPaneSize();
+        if (graph_split_sash_ <= 0 && client_h > min_pane * 2) {
+            graph_split_sash_ = client_h / 2;
+        }
+        if (graph_split_sash_ > 0) {
+            ignore_graph_sash_event_ = true;
+            splitter_->SetSashPosition(graph_split_sash_);
+            ignore_graph_sash_event_ = false;
+        }
     }
 }
 
@@ -261,7 +267,7 @@ void MainFrame::OnStageDirChanged() {
     }
 }
 
-bool MainFrame::DrainStageOrPromptExtras(const SopStep *step) {
+bool MainFrame::DrainStageOrPromptExtras(const SopStep *step, wxString *note) {
     const std::string &stage = engine_->options().stage_dir;
     if (stage.empty()) {
         return true;
@@ -284,13 +290,15 @@ bool MainFrame::DrainStageOrPromptExtras(const SopStep *step) {
     if (QuietBatchActive()) {
         std::string err;
         if (!move_stage_extras_to_pending(engine_->options().project_dir, stage, &err)) {
-            NotifyUser(wxString::FromUTF8("sopwin"),
-                       wxString::FromUTF8(err.empty() ? "Failed to move stagedir extras." : err));
+            if (note) {
+                *note = wxString::FromUTF8(err.empty() ? "Failed to move stagedir extras." : err);
+            }
             return false;
         }
         append_log(1, "batch: moved stage extras to sop/pending/");
-        NotifyUser(wxString::FromUTF8("sopwin"),
-                   wxString::FromUTF8("Batch mode: stagedir extras moved to sop/pending/."));
+        if (note) {
+            *note = wxString::FromUTF8("Batch mode: stagedir extras moved to sop/pending/.");
+        }
         return list_stage_basenames(stage).empty();
     }
 
@@ -330,135 +338,225 @@ bool MainFrame::DrainStageOrPromptExtras(const SopStep *step) {
 }
 
 void MainFrame::DoBack(bool from_hotkey) {
+    /* Global hotkeys must not Raise / steal focus (same as Make). */
+    (void)from_hotkey;
     if (agent_busy_) {
+        if (from_hotkey || QuietBatchActive()) {
+            const SopStep *cur = engine_->step_at(engine_->current_index());
+            NotifyBatchStep(cur, wxString::FromUTF8("Back"),
+                            wxString::FromUTF8("busy — agent still running; try again later."));
+        }
         return;
     }
     sticky_status_.clear();
     const std::string prev = engine_->current_step_id();
     engine_->retreat();
     const std::string now = engine_->current_step_id();
+    FollowCurrentStep(true);
     RefreshAll();
     if (from_hotkey || QuietBatchActive()) {
-        const wxString msg =
-            wxString::Format(wxString::FromUTF8("Back: %s → %s"),
-                             wxString::FromUTF8(prev.empty() ? "(start)" : prev),
-                             wxString::FromUTF8(now.empty() ? "(start)" : now));
-        NotifyUser(wxString::FromUTF8("sopwin"), msg);
-        SetStatusBarMessage(msg, true);
+        const SopStep *cur = engine_->step_at(engine_->current_index());
+        NotifyBatchStep(cur, wxString::FromUTF8("Back"),
+                        wxString::Format(wxString::FromUTF8("moved %s → %s."),
+                                         wxString::FromUTF8(prev.empty() ? "(start)" : prev),
+                                         wxString::FromUTF8(now.empty() ? "(start)" : now)));
     }
 }
 
-void MainFrame::DoMake(bool from_hotkey) {
-    sticky_status_.clear();
-    if (agent_busy_) {
+void MainFrame::NotifyMakeAdvanced(bool /*from_hotkey*/) {
+    if (!QuietBatchActive()) {
         return;
     }
-    if (from_hotkey) {
-        force_batch_once_ = true;
+    const SopStep *cur = engine_->step_at(engine_->current_index());
+    NotifyBatchStep(cur, wxString::FromUTF8("Make"),
+                    wxString::Format(wxString::FromUTF8("advanced to %s."),
+                                     wxString::FromUTF8(engine_->current_step_id())));
+}
+
+void MainFrame::DoMake(bool /*from_hotkey*/) {
+    /* GUI owns toasts: helpers return GuiNote / status; we notify here. */
+    sticky_status_.clear();
+    const SopStep *step0 = engine_->step_at(engine_->current_index());
+    const std::string sid0 = engine_->current_step_id();
+    append_log(1, std::string("make: begin sid=") + (sid0.empty() ? "(none)" : sid0) +
+                      " batch=" + (QuietBatchActive() ? "on" : "off") +
+                      " busy=" + (agent_busy_ ? "yes" : "no"));
+
+    /* Finish earlier chat/paste claims if /tmp/incoming (etc.) arrived; else skip. */
+    FlushPendingBatchPastes();
+
+    auto toast = [this](const SopStep *s, const wxString &happened) {
+        if (happened.empty()) {
+            return;
+        }
+        if (!QuietBatchActive()) {
+            SetStatusBarMessage(happened, true);
+            return;
+        }
+        NotifyBatchStep(s, wxString::FromUTF8("Make"), happened);
+    };
+
+    if (agent_busy_) {
+        NotifyBatchStep(step0, wxString::FromUTF8("Make"),
+                        wxString::FromUTF8("busy — agent still running; try again later."));
+        return;
     }
+
+    auto after_advance = [this]() {
+        FollowCurrentStep(true);
+        RefreshAll();
+        NotifyMakeAdvanced(false);
+        MaybeOpenChatAgentForCurrent();
+    };
+
+    auto drain_or_toast = [this, &toast](const SopStep *s) -> bool {
+        wxString drain_note;
+        if (DrainStageOrPromptExtras(s, &drain_note)) {
+            if (!drain_note.empty()) {
+                toast(s, drain_note);
+            }
+            return true;
+        }
+        toast(s, drain_note.empty()
+                     ? wxString::FromUTF8("blocked — stagedir still has extras.")
+                     : drain_note);
+        return false;
+    };
 
     const SopStep *step = engine_->step_at(engine_->current_index());
     if (step && step->is_paste_get()) {
         const std::string sid = engine_->current_step_id();
+        append_log(2, "make: paste/chat path complete=" +
+                          std::string(engine_->is_complete(sid) ? "yes" : "no"));
         if (!engine_->is_complete(sid)) {
-            if (!RunAgentFlow(*step)) {
-                force_batch_once_ = false;
-                RefreshAll();
+            const GuiNote note = RunAgentFlow(*step);
+            toast(step, note.message.empty()
+                            ? (note.ok ? wxString()
+                                       : wxString::FromUTF8("chat/paste step did not complete."))
+                            : note.message);
+            RefreshAll();
+            if (!note.ok || !engine_->is_complete(sid)) {
+                append_log(1, note.ok ? "make: paste still incomplete"
+                                      : "make: paste agent flow failed/cancelled");
                 return;
             }
-            /* Agent runs async; Make advance continues after completion via user Make again,
-             * or when already complete below. */
-            force_batch_once_ = false;
-            RefreshAll();
-            return;
         }
-        if (!DrainStageOrPromptExtras(step)) {
-            force_batch_once_ = false;
+        if (!drain_or_toast(step)) {
             RefreshAll();
             return;
         }
         if (engine_->advance()) {
-            RefreshAll();
-            if (QuietBatchActive()) {
-                NotifyUser(wxString::FromUTF8("sopwin"),
-                           wxString::Format(wxString::FromUTF8("Advanced to %s"),
-                                           wxString::FromUTF8(engine_->current_step_id())));
-            }
-            MaybeOpenChatAgentForCurrent();
+            append_log(1, "make: advanced from " + sid + " → " + engine_->current_step_id());
+            after_advance();
         } else {
+            append_log(1, "make: advance() failed at " + sid);
             RefreshAll();
+            toast(step, wxString::FromUTF8("could not advance from this step."));
         }
-        force_batch_once_ = false;
         return;
     }
 
     if (step && step->is_code()) {
-        if (!engine_->is_complete(engine_->current_step_id())) {
-            if (!RunAgentFlow(*step)) {
-                force_batch_once_ = false;
-                RefreshAll();
+        const std::string sid = engine_->current_step_id();
+        append_log(2, "make: code path complete=" +
+                          std::string(engine_->is_complete(sid) ? "yes" : "no"));
+        if (!engine_->is_complete(sid)) {
+            const GuiNote note = RunAgentFlow(*step);
+            toast(step, note.message.empty()
+                            ? (note.ok ? wxString()
+                                       : wxString::FromUTF8("code step did not complete."))
+                            : note.message);
+            RefreshAll();
+            if (!note.ok || !engine_->is_complete(sid)) {
+                append_log(1, note.ok ? "make: code still incomplete"
+                                      : "make: code agent flow failed/cancelled");
                 return;
             }
-            force_batch_once_ = false;
-            RefreshAll();
-            return;
         }
-        if (!DrainStageOrPromptExtras(step)) {
-            force_batch_once_ = false;
+        if (!drain_or_toast(step)) {
             RefreshAll();
             return;
         }
         if (engine_->advance()) {
-            RefreshAll();
-            if (QuietBatchActive()) {
-                NotifyUser(wxString::FromUTF8("sopwin"),
-                           wxString::Format(wxString::FromUTF8("Advanced to %s"),
-                                           wxString::FromUTF8(engine_->current_step_id())));
-            }
-            MaybeOpenChatAgentForCurrent();
+            append_log(1, "make: advanced from " + sid + " → " + engine_->current_step_id());
+            after_advance();
         } else {
+            append_log(1, "make: advance() failed at " + sid);
             RefreshAll();
+            toast(step, wxString::FromUTF8("could not advance from this step."));
         }
-        force_batch_once_ = false;
         return;
     }
 
-    if (!DrainStageOrPromptExtras(step)) {
-        force_batch_once_ = false;
+    if (!drain_or_toast(step)) {
         RefreshAll();
         return;
     }
+    const std::string before = engine_->current_step_id();
     if (engine_->try_advance_with_run()) {
-        RefreshAll();
-        if (QuietBatchActive()) {
-            NotifyUser(wxString::FromUTF8("sopwin"),
-                       wxString::Format(wxString::FromUTF8("Advanced to %s"),
-                                       wxString::FromUTF8(engine_->current_step_id())));
+        if (engine_->current_step_id() != before) {
+            append_log(1, "make: advanced from " + before + " → " + engine_->current_step_id());
+            after_advance();
+        } else {
+            FollowCurrentStep(true);
+            RefreshAll();
+            append_log(1, "make: started/running shell at " + before);
+            toast(engine_->step_at(engine_->current_index()),
+                  wxString::FromUTF8("started shell — Make again after it finishes."));
         }
-        MaybeOpenChatAgentForCurrent();
+    } else {
+        FollowCurrentStep(false);
+        RefreshAll();
+        const SopStep *cur = engine_->step_at(engine_->current_index());
+        if (cur && engine_->is_shell_running(engine_->current_step_id())) {
+            append_log(1, "make: still running " + engine_->current_step_id());
+            toast(cur, wxString::FromUTF8("shell still running — Make again after it finishes."));
+        } else if (cur && cur->status == SopStepStatus::Error) {
+            append_log(0, "make: step error at " + engine_->current_step_id());
+            toast(cur, wxString::FromUTF8("step error — fix or re-run before advancing."));
+        } else {
+            append_log(1, "make: no progress at " + before);
+            toast(cur, wxString::FromUTF8("no progress — check step status."));
+        }
     }
-    force_batch_once_ = false;
 }
 
 void MainFrame::OnBack(wxCommandEvent &) { DoBack(false); }
 
-void MainFrame::OnMake(wxCommandEvent &) { DoMake(false); }
+void MainFrame::OnMake(wxCommandEvent &) {
+    append_log(2, "make: GUI OnMake");
+    DoMake(false);
+}
 
-void MainFrame::OnBatchMode(wxCommandEvent &evt) {
-    batch_mode_ = evt.IsChecked();
+void MainFrame::OnBatchMode(wxCommandEvent & /*evt*/) {
+    batch_mode_ = !batch_mode_;
+    if (GetMenuBar()) {
+        GetMenuBar()->Check(ID_BATCH_MODE, batch_mode_);
+    }
     ensure_sop_incoming_dir(nullptr);
-    const wxString msg =
-        batch_mode_ ? wxString::FromUTF8(
-                          "Batch mode on — no dialogs; Code copies prompt; chat uses /tmp/incoming.")
-                    : wxString::FromUTF8("Batch mode off — dialogs restored.");
-    NotifyUser(wxString::FromUTF8("sopwin"), msg);
-    SetStatusBarMessage(msg, true);
     append_log(1, batch_mode_ ? "batch mode enabled" : "batch mode disabled");
+    NotifyUser(wxString::FromUTF8("Batch"),
+               batch_mode_ ? wxString::FromUTF8(
+                                 "enabled — no dialogs; Code copies prompt to clipboard; "
+                                 "chat uses /tmp/incoming.")
+                           : wxString::FromUTF8("disabled — dialogs restored."));
+}
+
+void MainFrame::OnCopyTitleOnly(wxCommandEvent &evt) {
+    copy_title_only_ = evt.IsChecked();
+    if (GetMenuBar()) {
+        GetMenuBar()->Check(ID_COPY_TITLE_ONLY, copy_title_only_);
+    }
+    append_log(1, copy_title_only_ ? "copy title only enabled" : "copy title only disabled");
 }
 
 void MainFrame::OnHotkeyBack(wxCommandEvent &) { DoBack(true); }
 
-void MainFrame::OnHotkeyMake(wxCommandEvent &) { DoMake(true); }
+void MainFrame::OnHotkeyMake(wxCommandEvent &) {
+    /* Do not Raise — stay in the user’s current window; toast reports result. */
+    append_log(2, "make: global hotkey OnHotkeyMake");
+    DoMake(false);
+}
 
 void MainFrame::OnExecute(wxCommandEvent &) {
     if (agent_busy_) {
@@ -474,16 +572,69 @@ void MainFrame::OnExecute(wxCommandEvent &) {
 
 void MainFrame::OnCopy(wxCommandEvent &) { DoCopy(); }
 
+void MainFrame::NotifyAutoRunGuiState() {
+    /* Engine only logs; batch GUI builds the toast when pause/finish is new. */
+    if (!QuietBatchActive()) {
+        last_auto_run_state_ = engine_->auto_run_state();
+        return;
+    }
+
+    const SopAutoRunState st = engine_->auto_run_state();
+    const std::string sid = engine_->current_step_id();
+    const SopStep *cur = engine_->step_at(engine_->current_index());
+
+    if (st == SopAutoRunState::Paused) {
+        if (last_auto_run_state_ == SopAutoRunState::Paused && sid == last_auto_run_toast_sid_) {
+            return;
+        }
+        last_auto_run_state_ = st;
+        last_auto_run_toast_sid_ = sid;
+        wxString happened;
+        if (cur && cur->is_code()) {
+            happened = wxString::FromUTF8(
+                "paused on Code — press Make to copy the prompt to the clipboard.");
+        } else if (cur && cur->is_paste_get()) {
+            happened = wxString::FromUTF8(
+                "paused on chat/paste — press Make to copy prompt or claim response.");
+        } else if (cur && cur->is_user()) {
+            happened = wxString::FromUTF8("paused on manual step — Make/Run when ready.");
+        } else if (cur && cur->status == SopStepStatus::Error) {
+            happened = wxString::FromUTF8("paused on step error.");
+        } else {
+            happened = wxString::FromUTF8("paused.");
+        }
+        NotifyBatchStep(cur, wxString::FromUTF8("Auto-run"), happened);
+        return;
+    }
+
+    if (st == SopAutoRunState::Idle && last_auto_run_state_ == SopAutoRunState::Running) {
+        last_auto_run_state_ = st;
+        last_auto_run_toast_sid_.clear();
+        NotifyBatchStep(cur, wxString::FromUTF8("Auto-run"),
+                        wxString::FromUTF8("finished."));
+        return;
+    }
+
+    if (st != last_auto_run_state_) {
+        last_auto_run_state_ = st;
+        if (st != SopAutoRunState::Paused) {
+            last_auto_run_toast_sid_.clear();
+        }
+    }
+}
+
 void MainFrame::OnStartResume(wxCommandEvent &) {
     if (engine_->auto_run_state() == SopAutoRunState::Running) {
         return;
     }
     engine_->start_auto_run();
+    NotifyAutoRunGuiState();
     RefreshAll();
 }
 
 void MainFrame::OnPause(wxCommandEvent &) {
     engine_->pause_auto_run();
+    NotifyAutoRunGuiState();
     RefreshAll();
 }
 
@@ -530,6 +681,26 @@ void MainFrame::RevealAllHiddenNodes() {
 
 void MainFrame::OnRevealHidden(wxCommandEvent &) { RevealAllHiddenNodes(); }
 
+void MainFrame::OnShowExcluded(wxCommandEvent &evt) {
+    const bool show = evt.IsChecked();
+    if (GetMenuBar()) {
+        GetMenuBar()->Check(ID_SHOW_EXCLUDED, show);
+    }
+    if (graph_) {
+        graph_->SetShowExcludedNodes(show);
+    }
+}
+
+void MainFrame::OnShowIgnored(wxCommandEvent &evt) {
+    const bool show = evt.IsChecked();
+    if (GetMenuBar()) {
+        GetMenuBar()->Check(ID_SHOW_IGNORED, show);
+    }
+    if (graph_) {
+        graph_->SetShowIgnoredNodes(show);
+    }
+}
+
 void MainFrame::OnGraphSashChanging(wxSplitterEvent &evt) {
     if (ignore_graph_sash_event_) {
         return;
@@ -554,6 +725,7 @@ void MainFrame::OnEngineUpdate() {
     if (engine_->auto_run_state() == SopAutoRunState::Running) {
         engine_->tick_auto_run();
     }
+    NotifyAutoRunGuiState();
     RefreshAll();
 }
 
@@ -576,6 +748,7 @@ void MainFrame::OnOpenProject(wxCommandEvent &) {
     sticky_status_.clear();
     UpdateWindowTitle();
     StartStageWatcher();
+    RebuildConfigMenu();
     RefreshAll();
     SetStatusBarMessage(wxString::FromUTF8("Project opened."));
 }
@@ -619,6 +792,7 @@ void MainFrame::OnLoadSop(wxCommandEvent &) {
     }
     graph_layout_dirty_ = true;
     sticky_status_.clear();
+    RebuildConfigMenu();
     RefreshAll();
     SyncLanguageMenu();
     RefreshSuiteBadge();
@@ -626,6 +800,8 @@ void MainFrame::OnLoadSop(wxCommandEvent &) {
 }
 
 void MainFrame::OnHelpShortcuts(wxCommandEvent &) { show_shortcuts_dialog(this); }
+
+void MainFrame::OnHelpLegends(wxCommandEvent &) { show_legends_dialog(this); }
 
 void MainFrame::OnHelpLicense(wxCommandEvent &) { show_license_dialog(this); }
 
@@ -668,6 +844,17 @@ void MainFrame::RebuildConfigMenu() {
         return;
     }
 
+    /* Leaf items get Ctrl+1 … Ctrl+9, then Ctrl+0 — stop when digits are used up. */
+    static const char kDigits[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9', '0'};
+    int accel_i = 0;
+    auto next_accel_suffix = [&]() -> wxString {
+        if (accel_i >= static_cast<int>(sizeof(kDigits))) {
+            return {};
+        }
+        const char d = kDigits[accel_i++];
+        return wxString::Format(wxString::FromUTF8("\tCtrl-%c"), d);
+    };
+
     int ei = 0;
     for (const auto &kv : schema.enums) {
         if (ei >= 32) {
@@ -680,7 +867,8 @@ void MainFrame::RebuildConfigMenu() {
         for (size_t vi = 0; vi < kv.second.size() && vi < static_cast<size_t>(ID_CONFIG_ENUM_STRIDE); vi++) {
             const std::string &val = kv.second[vi];
             const int id = ID_CONFIG_ENUM_BASE + ei * ID_CONFIG_ENUM_STRIDE + static_cast<int>(vi);
-            auto *ri = sub->AppendRadioItem(id, wxString::FromUTF8(suite_label(schema, val, loc)));
+            wxString label = wxString::FromUTF8(suite_label(schema, val, loc)) + next_accel_suffix();
+            auto *ri = sub->AppendRadioItem(id, label);
             if (val == cur) {
                 ri->Check(true);
             }
@@ -698,13 +886,14 @@ void MainFrame::RebuildConfigMenu() {
         }
         config_bit_names_.push_back(bit);
         const int id = ID_CONFIG_BIT_BASE + bi;
-        auto *ci = config_menu_->AppendCheckItem(id, wxString::FromUTF8(suite_label(schema, bit, loc)));
+        wxString label = wxString::FromUTF8(suite_label(schema, bit, loc)) + next_accel_suffix();
+        auto *ci = config_menu_->AppendCheckItem(id, label);
         const auto it = engine_->suite_config().bits.find(bit);
         ci->Check(it != engine_->suite_config().bits.end() && it->second);
         bi++;
     }
     config_menu_->AppendSeparator();
-    config_menu_->Append(ID_CONFIG_RESET, wxString::FromUTF8("Reset to defaults"));
+    config_menu_->Append(ID_CONFIG_RESET, wxString::FromUTF8("Reset to defaults") + next_accel_suffix());
 }
 
 void MainFrame::SyncConfigMenu() {

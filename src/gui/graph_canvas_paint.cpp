@@ -11,7 +11,6 @@
 #include <wx/dcbuffer.h>
 #include <wx/dcclient.h>
 #include <wx/graphics.h>
-#include <wx/artprov.h>
 
 #include <algorithm>
 #include <climits>
@@ -29,9 +28,11 @@ int SopGraphCanvas::MaxColumnsThatFit() const {
     if (client_w <= 0) {
         client_w = 800;
     }
-    /* Prefer normal column pitch; branch gaps are occasional, not every column. */
+    /* Prefer normal column pitch; branch gaps are occasional, not every column.
+     * Reserve Z-wrap gutters so row-wrap edges are not clipped at the viewport. */
     const int col_pitch = kMaxNodeW + kColGap;
-    const int usable = static_cast<int>(client_w / zoom_) - kLayoutFitMargin * 2;
+    const int usable =
+        static_cast<int>(client_w / zoom_) - kLayoutFitMargin * 2 - kWrapGutter * 2;
     return std::max(1, usable / col_pitch);
 }
 
@@ -78,7 +79,8 @@ void SopGraphCanvas::ClampPan() {
 }
 
 void SopGraphCanvas::ApplyDesignPositions() {
-    if (!design_mode_ || design_pos_.empty()) {
+    /* Keep manual positions after leaving Design mode (exit must not re-layout). */
+    if (design_pos_.empty()) {
         return;
     }
     for (auto *node : steps_) {
@@ -183,7 +185,7 @@ void SopGraphCanvas::UpdateGraphExtents() {
     content_min_.y = min_y;
     graph_size_.x = max_x + kLayoutFitMargin + kWrapGutter;
     graph_size_.y = std::max(max_y + kMarginY, min_y + 140);
-    if (design_mode_) {
+    if (design_mode_ || !design_pos_.empty()) {
         RememberDesignPositions();
     }
 }
@@ -277,7 +279,7 @@ void SopGraphCanvas::LayoutGraph() {
             std::vector<std::pair<int, std::string>> items;
             for (const std::string &ps : hub->parents) {
                 const std::string pid = find_step_id_by_short(def, ps);
-                if (pid.empty()) {
+                if (pid.empty() || !ShouldShowStep(pid)) {
                     continue;
                 }
                 items.emplace_back(def.steps.at(pid).seq, pid);
@@ -288,8 +290,16 @@ void SopGraphCanvas::LayoutGraph() {
             }
             col.is_options_group = false; /* hub parents: vertical stack, not options fan */
         } else {
-            col.step_ids = git->second.step_ids;
+            for (const std::string &id : git->second.step_ids) {
+                if (ShouldShowStep(id)) {
+                    col.step_ids.push_back(id);
+                }
+            }
             col.is_options_group = col.step_ids.size() > 1;
+        }
+
+        if (col.step_ids.empty()) {
+            continue;
         }
 
         for (const std::string &id : col.step_ids) {
@@ -314,15 +324,17 @@ void SopGraphCanvas::LayoutGraph() {
         }
     }
 
-    /* Row-first wrap by pixel width: fill row1, then row2, … Keep parent-stack+hub together. */
+    /* Row-first wrap by pixel width: fill row1, then row2, … Keep parent-stack+hub together.
+     * Leave kWrapGutter on both sides so Z-wrap folds stay inside the viewport. */
     {
         const wxSize client = GetClientSize();
         const int row_budget =
-            client.x > 0 ? std::max(kMinNodeW + kMarginX * 2,
-                                    static_cast<int>(client.x / zoom_) - kLayoutFitMargin * 2)
-                         : (cols_per_row_ > 0 ? cols_per_row_ : 6) * (kMaxNodeW + kColGap);
+            client.x > 0
+                ? std::max(kFlowLeft + kMinNodeW,
+                           static_cast<int>(client.x / zoom_) - kLayoutFitMargin - kWrapGutter)
+                : (cols_per_row_ > 0 ? cols_per_row_ : 6) * (kMaxNodeW + kColGap);
         int row = 0;
-        int x = kMarginX;
+        int x = kFlowLeft;
         int slot = 0;
         auto gap_after = [](const FlowCol &c, const FlowCol *next) {
             if (c.kind == FlowKind::Hub || (next && next->kind == FlowKind::Hub)) {
@@ -341,9 +353,9 @@ void SopGraphCanvas::LayoutGraph() {
             if (pair_with_hub) {
                 block_w += kHubGap + columns[i + 1].col_w;
             }
-            if (x > kMarginX && x + block_w > row_budget) {
+            if (x > kFlowLeft && x + block_w > row_budget) {
                 row++;
-                x = kMarginX;
+                x = kFlowLeft;
                 slot = 0;
             }
             columns[i].wrap_row = row;
@@ -536,6 +548,19 @@ int SopGraphCanvas::HitTestNode(const wxPoint &graph_pt) const {
     return -1;
 }
 
+int SopGraphCanvas::HitTestNodeStateIcon(const wxPoint &graph_pt) const {
+    for (int i = static_cast<int>(steps_.size()) - 1; i >= 0; i--) {
+        const SopGraphNode &n = *steps_[static_cast<size_t>(i)];
+        if (n.hidden) {
+            continue;
+        }
+        if (NodeStateIconGraphRect(n).Contains(graph_pt)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 int SopGraphCanvas::HitTestJoin(const wxPoint &graph_pt) const {
     for (int i = static_cast<int>(joins_.size()) - 1; i >= 0; i--) {
         const SopGraphJoin &j = *joins_[static_cast<size_t>(i)];
@@ -598,7 +623,8 @@ void SopGraphCanvas::UpdateJoinHover(int join_index) {
 void SopGraphCanvas::DrawJoin(wxGraphicsContext *gc, const SopGraphJoin &join) const {
     const double cx = join.pos.x + join.size.x / 2.0;
     const double cy = join.pos.y + join.size.y / 2.0;
-    const double r = std::max(4.0, std::min(join.size.x, join.size.y) * 0.45);
+    /* Keep the disc clearly smaller than step nodes (hub column is already narrow). */
+    const double r = std::max(3.0, std::min(join.size.x, join.size.y) * 0.38);
     wxColour col = join.on_active_path ? SopGraphAccentColour() : SopGraphForkColour();
     if (join.join_kind == SopJoinKind::Placeholder) {
         col = wxColour(90, 90, 100);
@@ -649,23 +675,10 @@ void SopGraphCanvas::DrawNode(wxGraphicsContext *gc, const SopGraphNode &node) {
         gc->DrawText(line, r.x + kTextLeft, ty);
         ty += line_h;
     }
-    if (node.show_check && !lines.empty()) {
-        double check_w = 0;
-        gc->GetTextExtent(kCheckMark, &check_w, nullptr);
-        const double check_x = r.x + r.width - kPadX - check_w;
-        const double check_y = r.y + kPadY + line_h * static_cast<double>(lines.size() - 1);
-        gc->SetFont(font, wxColour(52, 168, 83));
-        gc->DrawText(kCheckMark, check_x, check_y);
-        gc->SetFont(font, st.text);
-    }
-
-    if (node.show_error) {
-        /* Sit just below the kind badge so both stay readable. */
-        DrawErrorMark(gc, r.x + r.width - kStatusW + 7, r.y + kPadY + 10);
-    }
     gc->PopState();
 
     DrawNodeKindBadge(gc, r, node.has_input_variables);
+    DrawNodeStateIcon(gc, r, NodeStateIconFor(node));
 }
 
 void SopGraphCanvas::DrawEdge(wxGraphicsContext *gc, const SopGraphEdge &edge) const {
@@ -750,12 +763,9 @@ void SopGraphCanvas::OnPaint(wxPaintEvent &) {
 
     gc->Translate(pan_.x, pan_.y);
     gc->Scale(zoom_, zoom_);
-    /* Clip in graph space to the visible viewport (after pan/zoom). */
-    const double view_x = -static_cast<double>(pan_.x) / zoom_;
-    const double view_y = -static_cast<double>(pan_.y) / zoom_;
-    const double view_w = static_cast<double>(client.x) / zoom_;
-    const double view_h = static_cast<double>(client.y) / zoom_;
-    gc->Clip(view_x, view_y, view_w, view_h);
+    /* Do not gc->Clip in graph space: with Cairo, clipping a long Z-wrap
+     * polyline drops later legs (horizontal bus shows; left fold into the
+     * target does not). DC client clip above is enough. */
 
     for (const SopGraphEdge &edge : model_.edges()) {
         if (!edge.on_active_path) {

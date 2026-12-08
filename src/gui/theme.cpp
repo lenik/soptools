@@ -5,11 +5,17 @@
  */
 
 #include "gui/theme.hpp"
+#include "gui/x_clipboard.hpp"
 
-#include <wx/artprov.h>
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
+#include <wx/filename.h>
+#include <wx/image.h>
 #include <wx/panel.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
 
 wxColour ios_bg() { return wxColour(242, 242, 247); }
 wxColour ios_card() { return wxColour(255, 255, 255); }
@@ -20,26 +26,66 @@ wxColour ios_error() { return wxColour(255, 59, 48); }
 wxColour ios_orange() { return wxColour(255, 149, 0); }
 wxColour ios_sky() { return wxColour(56, 170, 230); }
 
+wxBitmap tabler_icon(const char *name, const wxSize &size) {
+    if (!name || !*name || size.x <= 0 || size.y <= 0) {
+        return {};
+    }
+    const int want = std::max(size.x, size.y);
+    static const int kSizes[] = {16, 20, 24, 32, 48};
+    int pick = kSizes[0];
+    for (int s : kSizes) {
+        pick = s;
+        if (s >= want) {
+            break;
+        }
+    }
+    auto try_load = [&](int side) -> wxImage {
+        const wxString path = wxString::Format(wxString::FromUTF8("/usr/share/tabler-icons/png/outline/%dx%d/%s.png"),
+                                              side, side, wxString::FromUTF8(name));
+        wxImage img(path, wxBITMAP_TYPE_PNG);
+        return img;
+    };
+    wxImage img = try_load(pick);
+    if (!img.IsOk()) {
+        for (int s : kSizes) {
+            if (s == pick) {
+                continue;
+            }
+            img = try_load(s);
+            if (img.IsOk()) {
+                break;
+            }
+        }
+    }
+    if (!img.IsOk()) {
+        return {};
+    }
+    if (img.GetWidth() != size.x || img.GetHeight() != size.y) {
+        img = img.Scale(size.x, size.y, wxIMAGE_QUALITY_HIGH);
+    }
+    return wxBitmap(img);
+}
+
 wxBitmap role_icon(const SopStep &step, const wxSize &size) {
-    wxArtID art = wxART_INFORMATION;
+    const char *name = "info-circle";
     switch (step.role) {
     case SopRole::Shell:
-        art = wxART_EXECUTABLE_FILE;
+        name = "terminal-2";
         break;
     case SopRole::Chat:
-        art = wxART_TIP;
+        name = "message-circle";
         break;
     case SopRole::Figm:
-        art = wxART_LIST_VIEW;
+        name = "palette";
         break;
     case SopRole::Code:
     case SopRole::AltCode:
-        art = wxART_CDROM;
+        name = "code";
         break;
     default:
         break;
     }
-    return wxArtProvider::GetBitmap(art, wxART_BUTTON, size);
+    return tabler_icon(name, size);
 }
 
 wxString status_text(const SopStep &step) {
@@ -97,11 +143,25 @@ void count_text_stats(const wxString &text, size_t &lines, size_t &chars) {
 }
 
 bool copy_text_to_clipboard(const wxString &text) {
-    if (!wxTheClipboard->Open()) {
+    const std::string utf8 = text.utf8_str().data() ? std::string(text.utf8_str().data()) : "";
+    if (utf8.empty() && !text.empty()) {
         return false;
     }
-    wxTheClipboard->SetData(new wxTextDataObject(text));
-    wxTheClipboard->Close();
+
+    /* Xlib CLIPBOARD owner — works without focusing sopwin. */
+    if (!x_clipboard_set_utf8(utf8)) {
+        /* Fallback: wx (often fails when unfocused). */
+        if (!wxTheClipboard->Open()) {
+            return false;
+        }
+        wxTheClipboard->Clear();
+        const bool ok = wxTheClipboard->SetData(new wxTextDataObject(text));
+        wxTheClipboard->Flush();
+        wxTheClipboard->Close();
+        if (!ok) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -198,12 +258,11 @@ wxString status_bar_text(const SopStep *step, SopEngine *engine) {
 }
 
 wxBitmapButton *MakeDetachButton(wxWindow *parent, bool detached) {
-    const wxArtID art = detached ? wxART_UNDO : wxART_NEW;
+    const char *name = detached ? "arrow-back-up" : "external-link";
     const wxString tip = detached ? wxString::FromUTF8("Attach to main window")
                                   : wxString::FromUTF8("Detach to separate window");
-    auto *btn = new wxBitmapButton(parent, wxID_ANY,
-                                   wxArtProvider::GetBitmap(art, wxART_BUTTON, wxSize(16, 16)),
-                                   wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
+    auto *btn = new wxBitmapButton(parent, wxID_ANY, tabler_icon(name, wxSize(16, 16)), wxDefaultPosition,
+                                   wxDefaultSize, wxBORDER_NONE);
     btn->SetBackgroundColour(parent->GetBackgroundColour());
     btn->SetToolTip(tip);
     return btn;
@@ -213,8 +272,8 @@ void UpdateDetachButton(wxBitmapButton *btn, wxWindow *parent, bool detached) {
     if (!btn) {
         return;
     }
-    const wxArtID art = detached ? wxART_UNDO : wxART_NEW;
-    btn->SetBitmap(wxArtProvider::GetBitmap(art, wxART_BUTTON, wxSize(16, 16)));
+    const char *name = detached ? "arrow-back-up" : "external-link";
+    btn->SetBitmap(tabler_icon(name, wxSize(16, 16)));
     btn->SetToolTip(detached ? wxString::FromUTF8("Attach to main window")
                              : wxString::FromUTF8("Detach to separate window"));
     btn->SetBackgroundColour(parent->GetBackgroundColour());
@@ -272,17 +331,20 @@ wxPanel *MakeShortcutSection(wxWindow *parent, const wxString &title,
     return panel;
 }
 
-wxMenuItem *AppendIconMenuItem(wxMenu *menu, int id, const wxString &label, const wxArtID &art) {
+wxMenuItem *AppendIconMenuItem(wxMenu *menu, int id, const wxString &label, const char *tabler) {
     auto *item = new wxMenuItem(menu, id, label);
-    item->SetBitmap(wxArtProvider::GetBitmap(art, wxART_MENU, wxSize(16, 16)));
+    const wxBitmap bmp = tabler_icon(tabler, wxSize(16, 16));
+    if (bmp.IsOk()) {
+        item->SetBitmap(bmp);
+    }
     menu->Append(item);
     return item;
 }
 
-wxMenuItem *AppendIconCheckItem(wxMenu *menu, int id, const wxString &label, const wxArtID &art) {
+wxMenuItem *AppendIconCheckItem(wxMenu *menu, int id, const wxString &label, const char *tabler) {
     /* GTK cannot put an image on a check menu item (gtk_image_menu_item_set_image
-     * asserts GTK_IS_IMAGE_MENU_ITEM). Keep the check kind; art is unused. */
-    (void)art;
+     * asserts GTK_IS_IMAGE_MENU_ITEM). Keep the check kind; tabler is unused. */
+    (void)tabler;
     return menu->AppendCheckItem(id, label);
 }
 

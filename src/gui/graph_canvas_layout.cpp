@@ -6,9 +6,9 @@
 
 #include "gui/graph_canvas_layout.hpp"
 #include "gui/graph_style.hpp"
+#include "gui/theme.hpp"
 #include "model/step_interact.hpp"
 
-#include <wx/artprov.h>
 #include <wx/dcbuffer.h>
 #include <wx/dcclient.h>
 #include <wx/graphics.h>
@@ -18,28 +18,8 @@
 #include <map>
 
 
-const wxString kCheckMark = wxString::FromUTF8("\u2714");
-
 wxBitmap RoleBitmap(const SopStep &step, const wxSize &size) {
-    wxArtID art = wxART_INFORMATION;
-    switch (step.role) {
-    case SopRole::Shell:
-        art = wxART_EXECUTABLE_FILE;
-        break;
-    case SopRole::Chat:
-        art = wxART_TIP;
-        break;
-    case SopRole::Figm:
-        art = wxART_LIST_VIEW;
-        break;
-    case SopRole::Code:
-    case SopRole::AltCode:
-        art = wxART_CDROM;
-        break;
-    default:
-        break;
-    }
-    return wxArtProvider::GetBitmap(art, wxART_BUTTON, size);
+    return role_icon(step, size);
 }
 
 wxString SimplifiedTitle(const SopStep &step) {
@@ -104,9 +84,8 @@ NodeMeasure MeasureNode(const SopStep &step, const std::string &step_id, SopEngi
     m.show_check = step.is_action() && engine->is_complete(step_id);
     m.show_error = step.status == SopStepStatus::Error;
     m.has_input_variables = step_has_input_variables(step);
-    const int check_w = m.show_check ? dc.GetTextExtent(kCheckMark).x + 4 : 0;
-    const int err_w = m.show_error ? kStatusW : 0;
-    const int suffix_w = std::max(check_w, err_w);
+    /* Always reserve room for the bottom-right state icon. */
+    const int suffix_w = kStatusW;
     const wxString raw = SimplifiedTitle(step);
 
     int max_text_w = kMaxNodeW - kTextLeft - suffix_w - kPadX;
@@ -126,18 +105,55 @@ NodeMeasure MeasureNode(const SopStep &step, const std::string &step_id, SopEngi
     return m;
 }
 
-void DrawErrorMark(wxGraphicsContext *gc, double x, double y) {
-    wxGraphicsPath tri = gc->CreatePath();
-    tri.MoveToPoint(x, y);
-    tri.AddLineToPoint(x + 7.0, y + 12.0);
-    tri.AddLineToPoint(x - 7.0, y + 12.0);
-    tri.CloseSubpath();
-    gc->SetBrush(wxBrush(wxColour(255, 59, 48)));
-    gc->SetPen(*wxTRANSPARENT_PEN);
-    gc->FillPath(tri);
-    wxFont warn_font(8, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
-    gc->SetFont(warn_font, *wxWHITE);
-    gc->DrawText("!", x - 2.5, y + 1.0);
+NodeStateIconKind NodeStateIconFor(const SopGraphNode &node) {
+    if (node.show_error) {
+        return NodeStateIconKind::Failed;
+    }
+    if (node.show_check) {
+        return NodeStateIconKind::Succeeded;
+    }
+    if (!node.included) {
+        return NodeStateIconKind::Disabled;
+    }
+    return NodeStateIconKind::Enabled;
+}
+
+wxRect NodeStateIconGraphRect(const SopGraphNode &node) {
+    const int side = kStateIconHit;
+    return wxRect(node.pos.x + node.size.x - side - 1, node.pos.y + node.size.y - side - 1, side,
+                  side);
+}
+
+void DrawNodeStateIcon(wxGraphicsContext *gc, const wxRect &node_rect, NodeStateIconKind kind) {
+    const double cx = node_rect.x + node_rect.width - 10.0;
+    const double cy = node_rect.y + node_rect.height - 10.0;
+    const wxColour green(52, 168, 83);
+    const wxColour gray(160, 160, 168);
+    const wxColour red(255, 59, 48);
+
+    if (kind == NodeStateIconKind::Enabled || kind == NodeStateIconKind::Disabled) {
+        const double r = 4.0;
+        gc->SetBrush(wxBrush(kind == NodeStateIconKind::Enabled ? green : gray));
+        gc->SetPen(*wxTRANSPARENT_PEN);
+        gc->DrawEllipse(cx - r, cy - r, r * 2.0, r * 2.0);
+        return;
+    }
+
+    if (kind == NodeStateIconKind::Succeeded) {
+        wxGraphicsPath check = gc->CreatePath();
+        check.MoveToPoint(cx - 4.0, cy + 0.5);
+        check.AddLineToPoint(cx - 1.0, cy + 3.5);
+        check.AddLineToPoint(cx + 4.5, cy - 3.5);
+        gc->SetPen(wxPen(green, 2));
+        gc->SetBrush(*wxTRANSPARENT_BRUSH);
+        gc->StrokePath(check);
+        return;
+    }
+
+    /* Failed — red cross. */
+    gc->SetPen(wxPen(red, 2));
+    gc->StrokeLine(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5);
+    gc->StrokeLine(cx + 3.5, cy - 3.5, cx - 3.5, cy + 3.5);
 }
 
 void DrawNodeKindBadge(wxGraphicsContext *gc, const wxRect &node_rect, bool has_input_variables) {
@@ -234,24 +250,28 @@ std::vector<wxPoint> RouteBetweenPorts(const wxPoint &from_right, const wxPoint 
  */
 std::vector<wxPoint> RouteWrapToNextRow(const wxPoint &from_right, const wxPoint &to_left, int row_right_x,
                                         int next_row_left_x, int gutter_y) {
-    const int x_out = std::max(from_right.x + kRouteStub, row_right_x + kWrapGutter);
-    /* Leading stub must sit left of the target left-center port. */
-    int x_in = std::min(to_left.x - kRouteStub, next_row_left_x - kWrapGutter);
-    if (x_in >= to_left.x) {
-        x_in = to_left.x - kRouteStub;
-    }
+    /* Folds stay beside endpoints — see graph_router::route_wrap_to_next_row. */
+    (void)row_right_x;
+    (void)next_row_left_x;
+    int x_out = from_right.x + kRouteStub;
+    int x_in = to_left.x - kRouteStub;
     if (x_in >= x_out) {
-        x_in = std::min(x_out - kWrapGutter, to_left.x - kRouteStub);
+        const int mid = (from_right.x + to_left.x) / 2;
+        x_out = std::max(from_right.x + kRouteStub, mid + kRouteStub);
+        x_in = std::min(to_left.x - kRouteStub, mid - kRouteStub);
     }
     if (x_in >= to_left.x) {
-        x_in = to_left.x - kRouteStub;
+        x_in = to_left.x - 1;
+    }
+    if (x_out <= from_right.x) {
+        x_out = from_right.x + 1;
     }
 
     std::vector<wxPoint> pts;
     pts.push_back(from_right);
     pts.emplace_back(x_out, from_right.y); /* right */
     pts.emplace_back(x_out, gutter_y);     /* down */
-    pts.emplace_back(x_in, gutter_y);      /* left past row start (outside the node) */
+    pts.emplace_back(x_in, gutter_y);      /* left to fold above target */
     pts.emplace_back(x_in, to_left.y);     /* down/up to left-center height */
     pts.push_back(to_left);                /* short leading edge → into left-center */
     DedupePoints(pts);
@@ -474,27 +494,35 @@ void StrokeRoundedPath(wxGraphicsContext *gc, const std::vector<wxPoint> &pts, d
     if (pts.size() < 2) {
         return;
     }
-    if (pts.size() == 2) {
-        gc->StrokeLine(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+
+    /* Always stroke orthogonal legs with StrokeLine. Rounded corners are short
+     * independent paths. (One big path, or StrokePath between long StrokeLines,
+     * was dropping the Z-wrap left fold after the bus under wx/Cairo.) */
+    if (pts.size() == 2 || corner_r < 0.5) {
+        for (size_t i = 0; i + 1 < pts.size(); i++) {
+            gc->StrokeLine(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+        }
         return;
     }
 
-    wxGraphicsPath path = gc->CreatePath();
-    path.MoveToPoint(pts[0].x, pts[0].y);
+    double cur_x = pts[0].x;
+    double cur_y = pts[0].y;
 
     for (size_t i = 1; i + 1 < pts.size(); i++) {
         const wxPoint &prev = pts[i - 1];
         const wxPoint &corner = pts[i];
         const wxPoint &next = pts[i + 1];
 
-        const double in_x = corner.x - prev.x;
-        const double in_y = corner.y - prev.y;
-        const double out_x = next.x - corner.x;
-        const double out_y = next.y - corner.y;
+        const double in_x = static_cast<double>(corner.x) - prev.x;
+        const double in_y = static_cast<double>(corner.y) - prev.y;
+        const double out_x = static_cast<double>(next.x) - corner.x;
+        const double out_y = static_cast<double>(next.y) - corner.y;
         const double in_len = std::hypot(in_x, in_y);
         const double out_len = std::hypot(out_x, out_y);
         if (in_len < 0.001 || out_len < 0.001) {
-            path.AddLineToPoint(corner.x, corner.y);
+            gc->StrokeLine(cur_x, cur_y, corner.x, corner.y);
+            cur_x = corner.x;
+            cur_y = corner.y;
             continue;
         }
 
@@ -509,12 +537,19 @@ void StrokeRoundedPath(wxGraphicsContext *gc, const std::vector<wxPoint> &pts, d
         const double end_x = corner.x + out_ux * r;
         const double end_y = corner.y + out_uy * r;
 
-        path.AddLineToPoint(start_x, start_y);
-        path.AddQuadCurveToPoint(corner.x, corner.y, end_x, end_y);
+        if (std::hypot(start_x - cur_x, start_y - cur_y) >= 0.001) {
+            gc->StrokeLine(cur_x, cur_y, start_x, start_y);
+        }
+
+        /* Tiny axis-aligned L instead of a quad curve — avoids Cairo path bugs
+         * while keeping a visible bend. */
+        gc->StrokeLine(start_x, start_y, corner.x, corner.y);
+        gc->StrokeLine(corner.x, corner.y, end_x, end_y);
+        cur_x = end_x;
+        cur_y = end_y;
     }
 
-    path.AddLineToPoint(pts.back().x, pts.back().y);
-    gc->StrokePath(path);
+    gc->StrokeLine(cur_x, cur_y, pts.back().x, pts.back().y);
 }
 
 void AppendEdge(std::vector<SopGraphEdge> &edges, const std::vector<wxPoint> &pts, bool on_active,

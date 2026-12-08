@@ -9,7 +9,6 @@
 #include "gui/display_util.hpp"
 #include "engine/stage_files.hpp"
 
-#include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
@@ -66,7 +65,7 @@ SopPasteResponseDialog::SopPasteResponseDialog(wxWindow *parent,
 
     auto *header = new wxBoxSizer(wxHORIZONTAL);
     header->Add(new wxStaticBitmap(this, wxID_ANY,
-                                   wxArtProvider::GetBitmap(wxART_INFORMATION, wxART_OTHER, wxSize(32, 32))),
+                                   tabler_icon("info-circle", wxSize(32, 32))),
                 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
     auto *header_text = new wxBoxSizer(wxVERTICAL);
     header_text->Add(MakeAccentLabel(this, wxString::FromUTF8("GPT response capture")), 0, wxBOTTOM, 2);
@@ -77,14 +76,14 @@ SopPasteResponseDialog::SopPasteResponseDialog(wxWindow *parent,
     header_text->Add(hint_label_, 0);
     header->Add(header_text, 1, wxEXPAND);
     header->Add(new wxStaticBitmap(this, wxID_ANY,
-                                   wxArtProvider::GetBitmap(wxART_COPY, wxART_OTHER, wxSize(24, 24))),
+                                   tabler_icon("copy", wxSize(24, 24))),
                 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
     root->Add(header, 0, wxEXPAND | wxALL, 12);
     root->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
 
     auto *body_title = new wxBoxSizer(wxHORIZONTAL);
     body_title->Add(new wxStaticBitmap(this, wxID_ANY,
-                                       wxArtProvider::GetBitmap(wxART_NORMAL_FILE, wxART_BUTTON, wxSize(16, 16))),
+                                       tabler_icon("file-text", wxSize(16, 16))),
                     0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     auto *response_label = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Response body"));
     wxFont rl_font = response_label->GetFont();
@@ -100,14 +99,14 @@ SopPasteResponseDialog::SopPasteResponseDialog(wxWindow *parent,
 
     auto *paste_row = new wxBoxSizer(wxHORIZONTAL);
     auto *paste_btn = new wxButton(this, wxID_ANY, wxString::FromUTF8("Paste from clipboard"));
-    paste_btn->SetBitmap(wxArtProvider::GetBitmap(wxART_PASTE, wxART_BUTTON, wxSize(16, 16)));
+    paste_btn->SetBitmap(tabler_icon("clipboard", wxSize(16, 16)));
     paste_btn->Bind(wxEVT_BUTTON, &SopPasteResponseDialog::OnPasteClipboard, this);
     paste_row->Add(paste_btn, 0, wxRIGHT, 8);
     root->Add(paste_row, 0, wxALL, 10);
 
     auto *files_title = new wxBoxSizer(wxHORIZONTAL);
     files_title->Add(new wxStaticBitmap(this, wxID_ANY,
-                                        wxArtProvider::GetBitmap(wxART_FOLDER_OPEN, wxART_BUTTON, wxSize(16, 16))),
+                                        tabler_icon("folder-open", wxSize(16, 16))),
                      0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     auto *files_label = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Files:"));
     wxFont ll_font = files_label->GetFont();
@@ -123,9 +122,9 @@ SopPasteResponseDialog::SopPasteResponseDialog(wxWindow *parent,
     auto *btn_row = new wxBoxSizer(wxHORIZONTAL);
     btn_row->AddStretchSpacer(1);
     save_btn_ = new wxButton(this, wxID_ANY, wxString::FromUTF8("Save"));
-    save_btn_->SetBitmap(wxArtProvider::GetBitmap(wxART_FILE_SAVE, wxART_BUTTON, wxSize(16, 16)));
+    save_btn_->SetBitmap(tabler_icon("device-floppy", wxSize(16, 16)));
     auto *cancel_btn = new wxButton(this, wxID_ANY, wxString::FromUTF8("Cancel"));
-    cancel_btn->SetBitmap(wxArtProvider::GetBitmap(wxART_CLOSE, wxART_BUTTON, wxSize(16, 16)));
+    cancel_btn->SetBitmap(tabler_icon("x", wxSize(16, 16)));
     save_btn_->Bind(wxEVT_BUTTON, &SopPasteResponseDialog::OnSave, this);
     cancel_btn->Bind(wxEVT_BUTTON, &SopPasteResponseDialog::OnCancel, this);
     btn_row->Add(save_btn_, 0, wxRIGHT, 8);
@@ -136,7 +135,7 @@ SopPasteResponseDialog::SopPasteResponseDialog(wxWindow *parent,
     status_panel->SetBackgroundColour(ios_card());
     auto *status_row = new wxBoxSizer(wxHORIZONTAL);
     status_row->Add(new wxStaticBitmap(status_panel, wxID_ANY,
-                                       wxArtProvider::GetBitmap(wxART_INFORMATION, wxART_BUTTON, wxSize(14, 14))),
+                                       tabler_icon("info-circle", wxSize(14, 14))),
                     0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 8);
     status_label_ = new wxStaticText(status_panel, wxID_ANY, wxEmptyString);
     status_label_->SetForegroundColour(ios_muted());

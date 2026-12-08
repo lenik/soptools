@@ -55,16 +55,25 @@ std::vector<GraphPoint> route_between_ports(GraphPoint from_right, GraphPoint to
 
 std::vector<GraphPoint> route_wrap_to_next_row(GraphPoint from_right, GraphPoint to_left, int row_right_x,
                                               int next_row_left_x, int gutter_y) {
-    const int x_out = std::max(from_right.x + kRouteStub, row_right_x + kWrapGutter);
-    int x_in = std::min(to_left.x - kRouteStub, next_row_left_x - kWrapGutter);
-    if (x_in >= to_left.x) {
-        x_in = to_left.x - kRouteStub;
-    }
+    /* Keep folds beside the endpoints (short stubs only). Extending to
+     * row_right+gutter / next_row_left-gutter made Z-wrap legs wider than the
+     * node bbox; pan that shows the row then clips the far fold so the bus
+     * looks truncated. (row_right_x / next_row_left_x kept for call-site API.) */
+    (void)row_right_x;
+    (void)next_row_left_x;
+    int x_out = from_right.x + kRouteStub;
+    int x_in = to_left.x - kRouteStub;
     if (x_in >= x_out) {
-        x_in = std::min(x_out - kWrapGutter, to_left.x - kRouteStub);
+        /* Degenerate / nearly stacked: still force a small Z. */
+        const int mid = (from_right.x + to_left.x) / 2;
+        x_out = std::max(from_right.x + kRouteStub, mid + kRouteStub);
+        x_in = std::min(to_left.x - kRouteStub, mid - kRouteStub);
     }
     if (x_in >= to_left.x) {
-        x_in = to_left.x - kRouteStub;
+        x_in = to_left.x - 1;
+    }
+    if (x_out <= from_right.x) {
+        x_out = from_right.x + 1;
     }
     std::vector<GraphPoint> pts;
     pts.push_back(from_right);
@@ -353,7 +362,7 @@ void coalesce_zwrap_buses(std::vector<GraphEdge> &edges) {
             bus_y += zwaps[zi].gutter_y;
             shared_x_out = std::max(shared_x_out, zwaps[zi].x_out);
             shared_x_in = std::min(shared_x_in, zwaps[zi].x_in);
-            /* Keep fork left of every child left-port. */
+            /* Keep fork left of every child left-port (short stub only). */
             shared_x_in = std::min(shared_x_in, zwaps[zi].to.x - kRouteStub);
             parent_right_x = std::max(parent_right_x, zwaps[zi].from.x);
         }
@@ -361,7 +370,7 @@ void coalesce_zwrap_buses(std::vector<GraphEdge> &edges) {
         /* Ensure a real right stub so the Z stays 5-fold (not collapsed). */
         shared_x_out = std::max(shared_x_out, parent_right_x + kRouteStub);
         if (shared_x_in >= shared_x_out) {
-            shared_x_in = shared_x_out - kWrapGutter;
+            shared_x_in = shared_x_out - kRouteStub * 2;
         }
         for (size_t zi : kv.second) {
             ZEdge &z = zwaps[zi];

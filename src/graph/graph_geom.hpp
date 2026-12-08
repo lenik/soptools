@@ -50,7 +50,7 @@ enum class PortSide { Left, Right, Top, Bottom };
 constexpr int kRouteStub = 10;
 constexpr int kWrapGutter = 28;
 constexpr int kBranchGap = 20;
-constexpr int kHubColW = 20;
+constexpr int kHubColW = 12;
 constexpr int kHubGap = 24;
 constexpr int kColBoxPad = 12;
 constexpr int kHitPad = 4;

@@ -270,6 +270,26 @@ bool SopEngine::is_excluded(const std::string &step_id) const {
     return it != excluded_steps_.end() && it->second;
 }
 
+bool SopEngine::is_config_ignored(const std::string &step_id) const {
+    if (!def_.steps.count(step_id)) {
+        return false;
+    }
+    return !step_satisfies_config(def_.steps.at(step_id).require, config_);
+}
+
+bool SopEngine::is_choice_excluded(const std::string &step_id) const {
+    if (!is_excluded(step_id) || is_config_ignored(step_id)) {
+        return false;
+    }
+    if (!def_.steps.count(step_id)) {
+        return false;
+    }
+    const int seq = def_.steps.at(step_id).seq;
+    const auto git = def_.branch_groups.find(seq);
+    return git != def_.branch_groups.end() && git->second.kind == SopBranchKind::Select &&
+           git->second.step_ids.size() > 1;
+}
+
 void SopEngine::set_step_excluded(const std::string &step_id, bool excluded) {
     if (!def_.steps.count(step_id)) {
         return;

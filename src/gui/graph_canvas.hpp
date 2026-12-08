@@ -37,13 +37,20 @@ public:
     void SyncNodeStates();
     void SetCurrentIndex(size_t index);
     void ScrollToCurrentNode(bool animated = true);
-    void ScrollToStepId(const std::string &step_id, bool animated = true);
+    /* force: recenter even if the node already looks on-screen. */
+    void ScrollToStepId(const std::string &step_id, bool animated = true, bool force = false);
     bool IsNodeInViewport(const SopGraphNode &node) const;
     void SetSelectedStep(const std::string &step_id);
     void SetDesignMode(bool enabled);
     bool IsDesignMode() const { return design_mode_; }
     void RevealAllHidden();
     bool HasHiddenSteps() const { return !hidden_step_ids_.empty(); }
+    /* View filters: excluded = unchosen Select option; ignored = Require-* fail. */
+    void SetShowExcludedNodes(bool show);
+    void SetShowIgnoredNodes(bool show);
+    bool ShowExcludedNodes() const { return show_excluded_; }
+    bool ShowIgnoredNodes() const { return show_ignored_; }
+    bool ShouldShowStep(const std::string &step_id) const;
     void SetStepSelectHandler(StepSelectFn fn) { step_select_ = std::move(fn); }
     void SetMoveToHandler(StepMoveFn fn) { move_to_fn_ = std::move(fn); }
     void SetExecuteHandler(StepActionFn fn) { execute_fn_ = std::move(fn); }
@@ -84,6 +91,8 @@ private:
     int drag_join_ = -1;
     wxPoint drag_grab_{0, 0};
     bool design_mode_ = false;
+    bool show_excluded_ = false; /* unchosen Select options */
+    bool show_ignored_ = true;   /* Require-* not met */
     std::map<std::string, wxPoint> design_pos_;
     std::set<std::string> hidden_step_ids_;
     std::string selected_step_id_;
@@ -130,6 +139,8 @@ private:
     int MaxColumnsThatFit() const;
     wxPoint ScreenToGraph(const wxPoint &screen) const;
     int HitTestNode(const wxPoint &graph_pt) const;
+    /* Returns node index when graph_pt is on that node's state icon, else -1. */
+    int HitTestNodeStateIcon(const wxPoint &graph_pt) const;
     int HitTestJoin(const wxPoint &graph_pt) const;
     void ShowNodeContextMenu(const wxPoint &screen_pos, const std::string &step_id);
     wxRect NodeScreenRect(const SopGraphNode &node) const;

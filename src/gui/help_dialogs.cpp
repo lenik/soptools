@@ -5,22 +5,27 @@
  */
 
 #include "gui/help_dialogs.hpp"
-#include "gui/theme.hpp"
 #include "gui/display_util.hpp"
+#include "gui/graph_canvas_layout.hpp"
+#include "gui/graph_style.hpp"
+#include "gui/theme.hpp"
 
 #include "config.h"
 
-#include <wx/artprov.h>
 #include <wx/button.h>
+#include <wx/dcmemory.h>
 #include <wx/dialog.h>
+#include <wx/graphics.h>
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
 #include <wx/statline.h>
 #include <wx/stattext.h>
+#include <wx/panel.h>
 
 #include <algorithm>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -75,6 +80,103 @@ std::string SoftWrapLicenseText(const std::string &raw) {
     return out;
 }
 
+constexpr int kLegendSwatch = 36;
+
+wxBitmap LegendBlank(int w = kLegendSwatch, int h = kLegendSwatch) {
+    wxBitmap bmp(w, h, 32);
+    wxMemoryDC dc(bmp);
+    dc.SetBackground(wxBrush(wxColour(248, 248, 250)));
+    dc.Clear();
+    dc.SelectObject(wxNullBitmap);
+    return bmp;
+}
+
+wxBitmap LegendPaint(const std::function<void(wxGraphicsContext *, int, int)> &paint,
+                     int w = kLegendSwatch, int h = kLegendSwatch) {
+    wxBitmap bmp = LegendBlank(w, h);
+    wxMemoryDC dc(bmp);
+    wxGraphicsContext *gc = wxGraphicsContext::Create(dc);
+    if (gc) {
+        paint(gc, w, h);
+        delete gc;
+    }
+    dc.SelectObject(wxNullBitmap);
+    return bmp;
+}
+
+wxBitmap LegendStateIcon(NodeStateIconKind kind) {
+    return LegendPaint([kind](wxGraphicsContext *gc, int w, int h) {
+        DrawNodeStateIcon(gc, wxRect(0, 0, w, h), kind);
+    });
+}
+
+wxBitmap LegendKindBadge(bool has_input_variables) {
+    return LegendPaint([has_input_variables](wxGraphicsContext *gc, int w, int h) {
+        DrawNodeKindBadge(gc, wxRect(0, 0, w, h), has_input_variables);
+    });
+}
+
+wxBitmap LegendColourDot(const wxColour &col, int r = 7) {
+    return LegendPaint([&col, r](wxGraphicsContext *gc, int w, int h) {
+        const double cx = w * 0.5;
+        const double cy = h * 0.5;
+        gc->SetBrush(wxBrush(col));
+        gc->SetPen(wxPen(wxColour(std::max(0, col.Red() - 40), std::max(0, col.Green() - 40),
+                                  std::max(0, col.Blue() - 40)),
+                         1));
+        gc->DrawEllipse(cx - r, cy - r, r * 2.0, r * 2.0);
+    });
+}
+
+wxBitmap LegendColourChip(const wxColour &fill, const wxColour &border, int border_w = 2) {
+    return LegendPaint([&fill, &border, border_w](wxGraphicsContext *gc, int w, int h) {
+        const double pad = 6.0;
+        gc->SetBrush(wxBrush(fill));
+        gc->SetPen(wxPen(border, border_w));
+        gc->DrawRoundedRectangle(pad, pad, w - pad * 2.0, h - pad * 2.0, 6.0);
+    });
+}
+
+wxBitmap LegendRole(const char *tabler_name) {
+    wxBitmap bmp = LegendBlank();
+    wxBitmap icon = tabler_icon(tabler_name, wxSize(20, 20));
+    if (icon.IsOk()) {
+        wxMemoryDC dc(bmp);
+        dc.DrawBitmap(icon, (kLegendSwatch - 20) / 2, (kLegendSwatch - 20) / 2, true);
+        dc.SelectObject(wxNullBitmap);
+    }
+    return bmp;
+}
+
+struct LegendSection {
+    wxPanel *panel = nullptr;
+    wxFlexGridSizer *grid = nullptr;
+};
+
+LegendSection MakeLegendSection(wxWindow *parent, const wxString &title) {
+    LegendSection out;
+    out.panel = new wxPanel(parent);
+    auto *sizer = new wxBoxSizer(wxVERTICAL);
+    auto *heading = new wxStaticText(out.panel, wxID_ANY, title);
+    wxFont f = heading->GetFont();
+    f.MakeBold();
+    heading->SetFont(f);
+    sizer->Add(heading, 0, wxBOTTOM, 6);
+    out.grid = new wxFlexGridSizer(0, 2, 6, 10);
+    out.grid->AddGrowableCol(1, 1);
+    sizer->Add(out.grid, 1, wxEXPAND);
+    out.panel->SetSizer(sizer);
+    return out;
+}
+
+void AddLegendRow(LegendSection &section, const wxBitmap &sample, const wxString &text) {
+    section.grid->Add(new wxStaticBitmap(section.panel, wxID_ANY, sample), 0,
+                      wxALIGN_CENTER_VERTICAL);
+    auto *label = new wxStaticText(section.panel, wxID_ANY, text);
+    label->Wrap(420);
+    section.grid->Add(label, 0, wxALIGN_CENTER_VERTICAL | wxEXPAND);
+}
+
 } /* namespace */
 
 void show_shortcuts_dialog(wxWindow *parent) {
@@ -94,41 +196,158 @@ void show_shortcuts_dialog(wxWindow *parent) {
                0, wxEXPAND | wxALL, 12);
     inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
     inner->Add(MakeShortcutSection(
+                   scroll, wxString::FromUTF8("Config"),
+                   {{"Ctrl+1…9,0", "Suite config leaf items in menu order (enums, bits, Reset); "
+                                   "stops when digits are used up"}}),
+               0, wxEXPAND | wxALL, 12);
+    inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
+    inner->Add(MakeShortcutSection(
                    scroll, wxString::FromUTF8("Procedure"),
                    {{"PgDn", "Make (run step, then next on success)"},
                     {"Ctrl+Enter", "Execute / Get / Code (stay on step)"},
                     {"F5", "Run auto-run from current step"},
                     {"F8", "Pause after the current in-flight step"},
                     {"PgUp", "Back"},
-                    {"Batch mode", "Procedure menu — quiet Make (no dialogs; notify)"},
-                    {"Win+Shift+F12", "Global Batch Make (system-wide)"},
+                    {"Win+Shift+F12", "Global Make (same as PgDn; quiet if Batch on)"},
                     {"Win+Shift+F11", "Global Back (system-wide; notifies)"},
                     {"Enter", "Set location to selected / focused graph node"},
                     {"Double-click", "Set location to clicked graph node"},
-                    {"Node badge V", "Variant step (has pre-run <select>/<optional>/<input>)"},
-                    {"Node badge △", "Plain fixed step (no input variables)"}}),
+                    {"Click state icon", "Switch selective path (a/z); body click only previews"}}),
+               0, wxEXPAND | wxALL, 12);
+    inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
+    inner->Add(MakeShortcutSection(
+                   scroll, wxString::FromUTF8("Options"),
+                   {{"Ctrl+B", "Toggle Batch mode (quiet Make; notifies)"},
+                    {"Ctrl+T", "Toggle Copy title only (clipboard gets step title)"}}),
                0, wxEXPAND | wxALL, 12);
     inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
     inner->Add(MakeShortcutSection(
                    scroll, wxString::FromUTF8("View"),
                    {{"F2", "Toggle Graph"},
                     {"Ctrl+;", "Toggle Loggings (right pane)"},
-                    {"Ctrl+L", "Toggle Design mode"},
+                    {"Ctrl+L", "Toggle Design mode (exit keeps layout)"},
                     {"Del (Design)", "Hide step as placeholder join (child-chain → con-join)"},
                     {"Options group", "Same-seq a/z… variants share merge ports (not per-option edges)"},
                     {"Reveal all hidden", "View menu — restore all Del-hidden steps"},
-                    {"Alt+letter", "Open menu (File, Procedure, View, Help)"},
+                    {"Show excluded", "View — unchosen Select options (default off)"},
+                    {"Show ignored", "View — Require-* unmet nodes (default on)"},
+                    {"Alt+letter", "Open menu (File, Procedure, Options, View, Help)"},
                     {"Wheel", "Pan graph up / down"},
                     {"Ctrl+Wheel", "Zoom graph in / out"}}),
                0, wxEXPAND | wxALL, 12);
     inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
-    inner->Add(MakeShortcutSection(scroll, wxString::FromUTF8("Help"), {{"F1", "Keyboard Shortcuts"}}), 0,
-               wxEXPAND | wxALL, 12);
+    inner->Add(MakeShortcutSection(scroll, wxString::FromUTF8("Help"),
+                                   {{"F1", "Keyboard Shortcuts"}, {"Help → Legends", "Graph overlays & colours"}}),
+               0, wxEXPAND | wxALL, 12);
     scroll->SetSizer(inner);
     root->Add(scroll, 1, wxEXPAND);
 
     auto *close_btn = new wxButton(&dlg, wxID_OK, wxString::FromUTF8("Close"));
     root->Add(close_btn, 0, wxALIGN_CENTER | wxALL, 12);
+    dlg.SetSizer(root);
+    dlg.Layout();
+    scroll->FitInside();
+    scroll->Scroll(0, 0);
+    centre_on_same_display(&dlg, parent);
+    dlg.ShowModal();
+}
+
+void show_legends_dialog(wxWindow *parent) {
+    wxDialog dlg(parent, wxID_ANY, wxString::FromUTF8("Graph Legends"), wxDefaultPosition,
+                 wxSize(560, 560));
+    auto *root = new wxBoxSizer(wxVERTICAL);
+
+    auto *scroll = new wxScrolledWindow(&dlg, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                                        wxVSCROLL | wxBORDER_NONE);
+    scroll->SetScrollRate(0, 12);
+    scroll->ShowScrollbars(wxSHOW_SB_NEVER, wxSHOW_SB_DEFAULT);
+    auto *inner = new wxBoxSizer(wxVERTICAL);
+
+    auto add_section = [&](LegendSection section) {
+        if (inner->GetItemCount() > 0) {
+            inner->Add(new wxStaticLine(scroll), 0, wxEXPAND | wxLEFT | wxRIGHT, 12);
+        }
+        inner->Add(section.panel, 0, wxEXPAND | wxALL, 12);
+    };
+
+    {
+        auto sec = MakeLegendSection(scroll, wxString::FromUTF8("State icon (bottom-right)"));
+        AddLegendRow(sec, LegendStateIcon(NodeStateIconKind::Enabled),
+                     wxString::FromUTF8("Green dot — step is enabled / on the selective path"));
+        AddLegendRow(sec, LegendStateIcon(NodeStateIconKind::Disabled),
+                     wxString::FromUTF8("Gray dot — excluded or not on the selective path"));
+        AddLegendRow(sec, LegendStateIcon(NodeStateIconKind::Succeeded),
+                     wxString::FromUTF8("Green check — step completed successfully"));
+        AddLegendRow(sec, LegendStateIcon(NodeStateIconKind::Failed),
+                     wxString::FromUTF8("Red cross — step failed"));
+        add_section(sec);
+    }
+
+    {
+        auto sec = MakeLegendSection(scroll, wxString::FromUTF8("Kind badge (top-right)"));
+        AddLegendRow(sec, LegendKindBadge(true),
+                     wxString::FromUTF8("V — variant step (has pre-run <select>/<optional>/<input>)"));
+        AddLegendRow(sec, LegendKindBadge(false),
+                     wxString::FromUTF8("△ — plain fixed step (no input variables)"));
+        add_section(sec);
+    }
+
+    {
+        auto sec = MakeLegendSection(scroll, wxString::FromUTF8("Role icon (top-left)"));
+        AddLegendRow(sec, LegendRole("terminal-2"), wxString::FromUTF8("Shell — run a shell command"));
+        AddLegendRow(sec, LegendRole("message-circle"),
+                     wxString::FromUTF8("Chat — prompt / paste for an LLM chat agent"));
+        AddLegendRow(sec, LegendRole("code"), wxString::FromUTF8("Code — coding agent (code / codex)"));
+        AddLegendRow(sec, LegendRole("palette"), wxString::FromUTF8("Figm — design / Figma-oriented step"));
+        add_section(sec);
+    }
+
+    {
+        auto sec = MakeLegendSection(scroll, wxString::FromUTF8("Node fill (status)"));
+        AddLegendRow(sec, LegendColourChip(wxColour(255, 255, 255), wxColour(209, 209, 214)),
+                     wxString::FromUTF8("White — pending / not started"));
+        AddLegendRow(sec, LegendColourChip(wxColour(186, 230, 253), wxColour(56, 170, 230)),
+                     wxString::FromUTF8("Sky blue — started, waiting / pending again"));
+        AddLegendRow(sec, LegendColourChip(wxColour(255, 214, 165), wxColour(255, 149, 0)),
+                     wxString::FromUTF8("Orange — running"));
+        AddLegendRow(sec, LegendColourChip(wxColour(198, 239, 206), wxColour(52, 168, 83)),
+                     wxString::FromUTF8("Green fill — complete"));
+        AddLegendRow(sec, LegendColourChip(wxColour(255, 205, 200), wxColour(255, 59, 48)),
+                     wxString::FromUTF8("Red fill — error"));
+        AddLegendRow(sec, LegendColourChip(wxColour(200, 200, 205), wxColour(110, 110, 115)),
+                     wxString::FromUTF8("Gray fill — excluded / ignored (not included)"));
+        AddLegendRow(sec, LegendColourChip(SopGraphCurrentGreen(), wxColour(34, 120, 70), 4),
+                     wxString::FromUTF8("Mint + thick border — current location"));
+        add_section(sec);
+    }
+
+    {
+        auto sec = MakeLegendSection(scroll, wxString::FromUTF8("Join discs"));
+        AddLegendRow(sec, LegendColourDot(SopGraphAccentColour()),
+                     wxString::FromUTF8("Blue disc — multi-parent / hub on the active path"));
+        AddLegendRow(sec, LegendColourDot(SopGraphForkColour()),
+                     wxString::FromUTF8("Gray disc — hub off the active path (fork)"));
+        AddLegendRow(sec, LegendColourDot(wxColour(90, 90, 100)),
+                     wxString::FromUTF8("Dark gray — placeholder (Design-mode hidden step)"));
+        AddLegendRow(sec, LegendColourDot(wxColour(120, 80, 160)),
+                     wxString::FromUTF8("Purple — share-reduced join (collapsed shared chain)"));
+        AddLegendRow(sec, LegendColourDot(wxColour(40, 130, 140)),
+                     wxString::FromUTF8("Teal — con-join (collapsed child chain)"));
+        add_section(sec);
+    }
+
+    {
+        auto sec = MakeLegendSection(scroll, wxString::FromUTF8("Edges"));
+        AddLegendRow(sec, LegendColourDot(SopGraphAccentColour(), 5),
+                     wxString::FromUTF8("Blue stroke — edge on the active path (or touching selection)"));
+        AddLegendRow(sec, LegendColourDot(SopGraphForkColour(), 5),
+                     wxString::FromUTF8("Gray stroke — inactive fork / alternate path"));
+        add_section(sec);
+    }
+
+    scroll->SetSizer(inner);
+    root->Add(scroll, 1, wxEXPAND);
+    root->Add(new wxButton(&dlg, wxID_OK, wxString::FromUTF8("Close")), 0, wxALIGN_CENTER | wxALL, 12);
     dlg.SetSizer(root);
     dlg.Layout();
     scroll->FitInside();
@@ -221,7 +440,7 @@ void show_about_dialog(wxWindow *parent) {
     auto *root = new wxBoxSizer(wxVERTICAL);
     auto *header = new wxBoxSizer(wxHORIZONTAL);
     header->Add(new wxStaticBitmap(&dlg, wxID_ANY,
-                                   wxArtProvider::GetBitmap(wxART_EXECUTABLE_FILE, wxART_OTHER, wxSize(64, 64))),
+                                   tabler_icon("terminal-2", wxSize(64, 64))),
                 0, wxALL, 12);
     auto *text_col = new wxBoxSizer(wxVERTICAL);
     auto *app_name = new wxStaticText(&dlg, wxID_ANY, wxString::FromUTF8("sopwin"));

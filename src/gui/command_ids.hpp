@@ -20,6 +20,7 @@ constexpr int ID_LOAD_SOP = wxID_HIGHEST + 17;
 constexpr int ID_HELP_SHORTCUTS = wxID_HIGHEST + 18;
 constexpr int ID_HELP_LICENSE = wxID_HIGHEST + 19;
 constexpr int ID_HELP_ABOUT = wxID_HIGHEST + 20;
+constexpr int ID_HELP_LEGENDS = wxID_HIGHEST + 32;
 constexpr int ID_LANG_EN = wxID_HIGHEST + 21;
 constexpr int ID_LANG_ZH_CN = wxID_HIGHEST + 22;
 constexpr int ID_LANG_JA = wxID_HIGHEST + 23;
@@ -28,6 +29,9 @@ constexpr int ID_BATCH_MODE = wxID_HIGHEST + 25;
 constexpr int ID_HOTKEY_BACK = wxID_HIGHEST + 26;
 constexpr int ID_HOTKEY_MAKE = wxID_HIGHEST + 27;
 constexpr int ID_CONFIG_RESET = wxID_HIGHEST + 28;
+constexpr int ID_SHOW_EXCLUDED = wxID_HIGHEST + 29;
+constexpr int ID_SHOW_IGNORED = wxID_HIGHEST + 30;
+constexpr int ID_COPY_TITLE_ONLY = wxID_HIGHEST + 31;
 /* Dynamic Config menu: ID_CONFIG_ENUM_BASE + enum_index * 64 + value_index */
 constexpr int ID_CONFIG_ENUM_BASE = wxID_HIGHEST + 200;
 constexpr int ID_CONFIG_ENUM_STRIDE = 64;

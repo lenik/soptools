@@ -16,7 +16,6 @@
 #include "util/suite_meta.hpp"
 
 #include <wx/wx.h>
-#include <wx/artprov.h>
 #include <wx/filedlg.h>
 #include <wx/textdlg.h>
 #include <wx/scrolwin.h>
@@ -27,8 +26,8 @@
 #include "config.h"
 
 #include <fstream>
-#include <sstream>
 #include <functional>
+#include <sstream>
 
 #include "gui/command_ids.hpp"
 
@@ -55,6 +54,8 @@ MainFrame::MainFrame(SopEngine *engine)
                          wxString::FromUTF8(engine_->options().sop_dir),
                      wxString::FromUTF8("sopwin"), wxOK | wxICON_ERROR);
     }
+    /* Config menu was built before load_sop — rebuild now that schema is loaded. */
+    RebuildConfigMenu();
     graph_layout_dirty_ = true;
     graph_->SetStepSelectHandler([this](const std::string &step_id) {
         graph_->SetSelectedStep(step_id);
@@ -79,12 +80,15 @@ MainFrame::MainFrame(SopEngine *engine)
                             true);
     });
     graph_->SetBranchActivateHandler([this](int seq, const std::string &step_id) {
+        /* Always keep selection/preview even when activate is refused (config). */
+        PreviewStep(step_id);
+        graph_->SetSelectedStep(step_id);
         if (engine_->activate_branch(seq, step_id)) {
             /* Preview first so RefreshAll / deferred OnEngineUpdate keep it. */
-            PreviewStep(step_id);
             graph_layout_dirty_ = true;
             RefreshAll();
             graph_->SetSelectedStep(step_id);
+            PreviewStep(step_id);
             SetStatusBarMessage(wxString::Format(wxString::FromUTF8("Activated branch %s (seq %d)."),
                                                  wxString::FromUTF8(step_id), seq),
                                 true);
@@ -105,6 +109,13 @@ MainFrame::MainFrame(SopEngine *engine)
     StartStageWatcher();
     StartGlobalHotkeys();
     ensure_sop_incoming_dir(nullptr);
+    if (engine_->options().batch) {
+        batch_mode_ = true;
+        if (GetMenuBar()) {
+            GetMenuBar()->Check(ID_BATCH_MODE, true);
+        }
+        append_log(1, "batch mode enabled (-b/--batch)");
+    }
 }
 
 MainFrame::~MainFrame() {
@@ -124,38 +135,44 @@ void MainFrame::CreateMenu() {
     auto *menu_bar = new wxMenuBar();
 
     auto *file_menu = new wxMenu();
-    AppendIconMenuItem(file_menu, ID_LOAD_SOP, wxString::FromUTF8("&Use...\tCtrl-U"), wxART_FILE_OPEN);
-    AppendIconMenuItem(file_menu, ID_OPEN_PROJECT, wxString::FromUTF8("&Open...\tCtrl-O"), wxART_FOLDER_OPEN);
+    AppendIconMenuItem(file_menu, ID_LOAD_SOP, wxString::FromUTF8("&Use...\tCtrl-U"), "file-import");
+    AppendIconMenuItem(file_menu, ID_OPEN_PROJECT, wxString::FromUTF8("&Open...\tCtrl-O"), "folder-open");
     file_menu->AppendSeparator();
-    AppendIconMenuItem(file_menu, ID_SAVE_PROJECT, wxString::FromUTF8("&Save\tCtrl-S"), wxART_FILE_SAVE);
-    AppendIconMenuItem(file_menu, ID_REVERT_PROJECT, wxString::FromUTF8("&Revert"), wxART_UNDO);
+    AppendIconMenuItem(file_menu, ID_SAVE_PROJECT, wxString::FromUTF8("&Save\tCtrl-S"), "device-floppy");
+    AppendIconMenuItem(file_menu, ID_REVERT_PROJECT, wxString::FromUTF8("&Revert"), "arrow-back-up");
     file_menu->AppendSeparator();
-    AppendIconMenuItem(file_menu, wxID_EXIT, wxString::FromUTF8("E&xit\tCtrl-Q"), wxART_QUIT);
+    AppendIconMenuItem(file_menu, wxID_EXIT, wxString::FromUTF8("E&xit\tCtrl-Q"), "logout");
 
     auto *procedure_menu = new wxMenu();
-    AppendIconMenuItem(procedure_menu, ID_MAKE, wxString::FromUTF8("&Make\tPgDn"), wxART_GO_FORWARD);
+    AppendIconMenuItem(procedure_menu, ID_MAKE, wxString::FromUTF8("&Make\tPgDn"), "player-skip-forward");
     action_menu_item_ =
         AppendIconMenuItem(procedure_menu, ID_EXECUTE, wxString::FromUTF8("&Execute\tCtrl-Enter"),
-                           wxART_EXECUTABLE_FILE);
+                           "player-play");
     procedure_menu->AppendSeparator();
-    AppendIconMenuItem(procedure_menu, ID_START_RESUME, wxString::FromUTF8("&Run\tF5"),
-                       wxString::FromUTF8("system-run"));
-    AppendIconMenuItem(procedure_menu, ID_PAUSE, wxString::FromUTF8("&Pause\tF8"), wxART_STOP);
-    AppendIconMenuItem(procedure_menu, ID_STOP, wxString::FromUTF8("&Stop"), wxART_DELETE);
+    AppendIconMenuItem(procedure_menu, ID_START_RESUME, wxString::FromUTF8("&Run\tF5"), "player-play");
+    AppendIconMenuItem(procedure_menu, ID_PAUSE, wxString::FromUTF8("&Pause\tF8"), "player-pause");
+    AppendIconMenuItem(procedure_menu, ID_STOP, wxString::FromUTF8("&Stop"), "player-stop");
     procedure_menu->AppendSeparator();
-    AppendIconMenuItem(procedure_menu, ID_BACK, wxString::FromUTF8("&Back\tPgUp"), wxART_GO_BACK);
-    procedure_menu->AppendSeparator();
-    procedure_menu->AppendCheckItem(ID_BATCH_MODE, wxString::FromUTF8("&Batch mode"));
-    procedure_menu->Check(ID_BATCH_MODE, false);
+    AppendIconMenuItem(procedure_menu, ID_BACK, wxString::FromUTF8("&Back\tPgUp"), "player-skip-back");
+
+    auto *options_menu = new wxMenu();
+    options_menu->AppendCheckItem(ID_BATCH_MODE, wxString::FromUTF8("&Batch mode\tCtrl-B"));
+    options_menu->Check(ID_BATCH_MODE, false);
+    options_menu->AppendCheckItem(ID_COPY_TITLE_ONLY, wxString::FromUTF8("Copy &title only\tCtrl-T"));
+    options_menu->Check(ID_COPY_TITLE_ONLY, false);
 
     view_menu_ = new wxMenu();
-    AppendIconCheckItem(view_menu_, ID_SHOW_GRAPH, wxString::FromUTF8("Toggle &Graph\tF2"), wxART_REPORT_VIEW);
-    AppendIconCheckItem(view_menu_, ID_SHOW_LOG, wxString::FromUTF8("Toggle &Loggings\tCtrl-;"), wxART_NORMAL_FILE);
-    AppendIconCheckItem(view_menu_, ID_DESIGN_MODE, wxString::FromUTF8("&Design mode\tCtrl-L"), wxART_TIP);
-    AppendIconMenuItem(view_menu_, ID_REVEAL_HIDDEN, wxString::FromUTF8("&Reveal all hidden nodes"),
-                       wxART_FIND);
+    AppendIconCheckItem(view_menu_, ID_SHOW_GRAPH, wxString::FromUTF8("Toggle &Graph\tF2"), "binary-tree");
+    AppendIconCheckItem(view_menu_, ID_SHOW_LOG, wxString::FromUTF8("Toggle &Loggings\tCtrl-;"), "file-text");
+    AppendIconCheckItem(view_menu_, ID_DESIGN_MODE, wxString::FromUTF8("&Design mode\tCtrl-L"), "pencil");
+    AppendIconMenuItem(view_menu_, ID_REVEAL_HIDDEN, wxString::FromUTF8("&Reveal all hidden nodes"), "eye");
+    view_menu_->AppendSeparator();
+    view_menu_->AppendCheckItem(ID_SHOW_EXCLUDED, wxString::FromUTF8("Show &excluded nodes"));
+    view_menu_->AppendCheckItem(ID_SHOW_IGNORED, wxString::FromUTF8("Show &ignored nodes"));
     view_menu_->Check(ID_SHOW_GRAPH, true);
     view_menu_->Check(ID_DESIGN_MODE, false);
+    view_menu_->Check(ID_SHOW_EXCLUDED, false);
+    view_menu_->Check(ID_SHOW_IGNORED, true);
     view_menu_->AppendSeparator();
     lang_menu_ = new wxMenu();
     lang_menu_->AppendRadioItem(ID_LANG_EN, wxString::FromUTF8("&English"));
@@ -166,14 +183,16 @@ void MainFrame::CreateMenu() {
     config_menu_ = new wxMenu();
 
     auto *help_menu = new wxMenu();
-    AppendIconMenuItem(help_menu, ID_HELP_SHORTCUTS, wxString::FromUTF8("&Keyboard Shortcuts\tF1"), wxART_HELP);
+    AppendIconMenuItem(help_menu, ID_HELP_SHORTCUTS, wxString::FromUTF8("&Keyboard Shortcuts\tF1"), "keyboard");
+    AppendIconMenuItem(help_menu, ID_HELP_LEGENDS, wxString::FromUTF8("Le&gends"), "list-details");
     help_menu->AppendSeparator();
-    AppendIconMenuItem(help_menu, ID_HELP_LICENSE, wxString::FromUTF8("&License"), wxART_INFORMATION);
-    AppendIconMenuItem(help_menu, ID_HELP_ABOUT, wxString::FromUTF8("&About"), wxART_INFORMATION);
+    AppendIconMenuItem(help_menu, ID_HELP_LICENSE, wxString::FromUTF8("&License"), "license");
+    AppendIconMenuItem(help_menu, ID_HELP_ABOUT, wxString::FromUTF8("&About"), "info-circle");
 
     menu_bar->Append(file_menu, wxString::FromUTF8("&File"));
     menu_bar->Append(config_menu_, wxString::FromUTF8("&Config"));
     menu_bar->Append(procedure_menu, wxString::FromUTF8("&Procedure"));
+    menu_bar->Append(options_menu, wxString::FromUTF8("&Options"));
     menu_bar->Append(view_menu_, wxString::FromUTF8("&View"));
     menu_bar->Append(help_menu, wxString::FromUTF8("&Help"));
     SetMenuBar(menu_bar);
@@ -187,6 +206,7 @@ void MainFrame::CreateMenu() {
     Bind(wxEVT_MENU, &MainFrame::OnBack, this, ID_BACK);
     Bind(wxEVT_MENU, &MainFrame::OnMake, this, ID_MAKE);
     Bind(wxEVT_MENU, &MainFrame::OnBatchMode, this, ID_BATCH_MODE);
+    Bind(wxEVT_MENU, &MainFrame::OnCopyTitleOnly, this, ID_COPY_TITLE_ONLY);
     Bind(wxEVT_MENU, &MainFrame::OnHotkeyBack, this, ID_HOTKEY_BACK);
     Bind(wxEVT_MENU, &MainFrame::OnHotkeyMake, this, ID_HOTKEY_MAKE);
     Bind(wxEVT_MENU, &MainFrame::OnQuit, this, wxID_EXIT);
@@ -194,12 +214,15 @@ void MainFrame::CreateMenu() {
     Bind(wxEVT_MENU, &MainFrame::OnToggleLog, this, ID_SHOW_LOG);
     Bind(wxEVT_MENU, &MainFrame::OnToggleDesignMode, this, ID_DESIGN_MODE);
     Bind(wxEVT_MENU, &MainFrame::OnRevealHidden, this, ID_REVEAL_HIDDEN);
+    Bind(wxEVT_MENU, &MainFrame::OnShowExcluded, this, ID_SHOW_EXCLUDED);
+    Bind(wxEVT_MENU, &MainFrame::OnShowIgnored, this, ID_SHOW_IGNORED);
     Bind(wxEVT_MENU, &MainFrame::OnExecute, this, ID_EXECUTE);
     Bind(wxEVT_MENU, &MainFrame::OnCopy, this, ID_COPY);
     Bind(wxEVT_MENU, &MainFrame::OnStartResume, this, ID_START_RESUME);
     Bind(wxEVT_MENU, &MainFrame::OnPause, this, ID_PAUSE);
     Bind(wxEVT_MENU, &MainFrame::OnStop, this, ID_STOP);
     Bind(wxEVT_MENU, &MainFrame::OnHelpShortcuts, this, ID_HELP_SHORTCUTS);
+    Bind(wxEVT_MENU, &MainFrame::OnHelpLegends, this, ID_HELP_LEGENDS);
     Bind(wxEVT_MENU, &MainFrame::OnHelpLicense, this, ID_HELP_LICENSE);
     Bind(wxEVT_MENU, &MainFrame::OnHelpAbout, this, ID_HELP_ABOUT);
     Bind(wxEVT_MENU, &MainFrame::OnLanguagePack, this, ID_LANG_EN, ID_LANG_JA);
@@ -212,32 +235,24 @@ void MainFrame::CreateMenu() {
 void MainFrame::CreateAppToolBar() {
     toolbar_ = wxFrame::CreateToolBar(wxTB_TEXT | wxTB_HORIZONTAL | wxTB_FLAT);
     toolbar_->SetBackgroundColour(ios_card());
-    toolbar_->AddTool(ID_LOAD_SOP, wxString::FromUTF8("Use..."),
-                      wxArtProvider::GetBitmap(wxART_FILE_OPEN, wxART_TOOLBAR),
+    toolbar_->AddTool(ID_LOAD_SOP, wxString::FromUTF8("Use..."), tabler_icon("file-import", wxSize(24, 24)),
                       wxString::FromUTF8("Open SOP suite / branch (Ctrl+U)"));
-    toolbar_->AddTool(ID_OPEN_PROJECT, wxString::FromUTF8("Open..."),
-                      wxArtProvider::GetBitmap(wxART_FOLDER_OPEN, wxART_TOOLBAR),
+    toolbar_->AddTool(ID_OPEN_PROJECT, wxString::FromUTF8("Open..."), tabler_icon("folder-open", wxSize(24, 24)),
                       wxString::FromUTF8("Open project directory (Ctrl+O)"));
     toolbar_->AddSeparator();
-    toolbar_->AddTool(ID_MAKE, wxString::FromUTF8("Make"),
-                      wxArtProvider::GetBitmap(wxART_GO_FORWARD, wxART_TOOLBAR),
+    toolbar_->AddTool(ID_MAKE, wxString::FromUTF8("Make"), tabler_icon("player-skip-forward", wxSize(24, 24)),
                       wxString::FromUTF8("Run this step; on success go to the next (PgDn)"));
-    toolbar_->AddTool(ID_EXECUTE, wxString::FromUTF8("Execute"),
-                      wxArtProvider::GetBitmap(wxART_EXECUTABLE_FILE, wxART_TOOLBAR),
+    toolbar_->AddTool(ID_EXECUTE, wxString::FromUTF8("Execute"), tabler_icon("player-play", wxSize(24, 24)),
                       wxString::FromUTF8("Run this step and stay here (Ctrl+Enter)"));
     toolbar_->AddSeparator();
-    toolbar_->AddTool(ID_START_RESUME, wxString::FromUTF8("Run"),
-                      wxArtProvider::GetBitmap(wxString::FromUTF8("system-run"), wxART_TOOLBAR),
+    toolbar_->AddTool(ID_START_RESUME, wxString::FromUTF8("Run"), tabler_icon("player-play", wxSize(24, 24)),
                       wxString::FromUTF8("Auto-run continuously from the current step (F5)"));
-    toolbar_->AddTool(ID_PAUSE, wxString::FromUTF8("Pause"),
-                      wxArtProvider::GetBitmap(wxART_WARNING, wxART_TOOLBAR),
+    toolbar_->AddTool(ID_PAUSE, wxString::FromUTF8("Pause"), tabler_icon("player-pause", wxSize(24, 24)),
                       wxString::FromUTF8("Request pause after the current in-flight step (F8)"));
-    toolbar_->AddTool(ID_STOP, wxString::FromUTF8("Stop"),
-                      wxArtProvider::GetBitmap(wxART_DELETE, wxART_TOOLBAR),
+    toolbar_->AddTool(ID_STOP, wxString::FromUTF8("Stop"), tabler_icon("player-stop", wxSize(24, 24)),
                       wxString::FromUTF8("Forcibly interrupt the currently running step"));
     toolbar_->AddSeparator();
-    toolbar_->AddTool(wxID_EXIT, wxString::FromUTF8("Exit"),
-                      wxArtProvider::GetBitmap(wxART_QUIT, wxART_TOOLBAR),
+    toolbar_->AddTool(wxID_EXIT, wxString::FromUTF8("Exit"), tabler_icon("logout", wxSize(24, 24)),
                       wxString::FromUTF8("Exit the program (Ctrl+Q)"));
     toolbar_->Realize();
     Bind(wxEVT_TOOL, &MainFrame::OnLoadSop, this, ID_LOAD_SOP);
@@ -252,6 +267,8 @@ void MainFrame::CreateAppToolBar() {
 }
 
 void MainFrame::SetupAccelerators() {
+    /* Ctrl+B / Ctrl+T are only on menu items (\tCtrl-B / \tCtrl-T) — do not also
+     * bind them here or check-item handlers fire twice and toggle straight back. */
     wxAcceleratorEntry entries[12];
     entries[0].Set(wxACCEL_CTRL, static_cast<int>('O'), ID_OPEN_PROJECT);
     entries[1].Set(wxACCEL_CTRL, static_cast<int>('S'), ID_SAVE_PROJECT);
@@ -280,7 +297,7 @@ void MainFrame::StartGlobalHotkeys() {
             AddPendingEvent(ev);
         });
     if (ok) {
-        append_log(1, "global hotkeys: Super+Shift+F11 Back, Super+Shift+F12 Batch Make");
+        append_log(1, "global hotkeys: Super+Shift+F11 Back, Super+Shift+F12 Make");
     } else {
         append_log(0, "global hotkeys unavailable (X11 grab failed)");
     }

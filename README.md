@@ -73,7 +73,7 @@ scattered `TUC`/`NTC`/`ECS`/`TODO` and revises workflows), final audit (150).
 
 ```bash
 sudo apt install meson ninja-build g++ pkg-config asciidoctor \
-  wx3.2-headers libwxgtk3.2-dev gettext
+  wx3.2-headers libwxgtk3.2-dev libglib2.0-dev libx11-dev gettext
 
 meson setup build
 meson compile -C build

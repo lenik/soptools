@@ -20,7 +20,6 @@
 #include "model/step_interact.hpp"
 
 #include <wx/wx.h>
-#include <wx/artprov.h>
 #include <wx/filedlg.h>
 #include <wx/textdlg.h>
 #include <wx/scrolwin.h>
@@ -32,6 +31,7 @@
 
 #include "config.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 
@@ -114,8 +114,11 @@ void MainFrame::RelayoutMainPanes() {
             const int client_h = splitter_->GetClientSize().y;
             const int min_pane = splitter_->GetMinimumPaneSize();
             const int max_sash = std::max(min_pane, client_h - min_pane - 4);
-            /* Sash stays at the user value (gravity 0). Only clamp when illegal;
-             * never rewrite graph_split_sash_ from layout. */
+            /* Default 1:1 graph|content until the user drags the sash. */
+            if (graph_split_sash_ <= 0 && client_h > min_pane * 2) {
+                graph_split_sash_ = client_h / 2;
+            }
+            /* Sash stays at the remembered value (gravity 0). Only clamp when illegal. */
             int sash = graph_split_sash_ > 0 ? graph_split_sash_ : splitter_->GetSashPosition();
             sash = std::clamp(sash, min_pane, max_sash);
             if (sash != splitter_->GetSashPosition()) {
@@ -142,8 +145,14 @@ void MainFrame::OnFrameSize(wxSizeEvent &evt) {
 }
 
 void MainFrame::append_log(int level, const std::string &msg) {
+    /* Levels: 0=error, 1=info (user actions), 2+=debug. Log pane keeps all;
+     * -v/-vv also mirror to stderr when verbose >= level. */
     if (log_view_) {
         log_view_->Append(level, msg);
+    }
+    const int verbose = engine_ ? engine_->options().verbose : 0;
+    if (verbose >= level) {
+        std::fprintf(stderr, "sopwin[%d]: %s\n", level, msg.c_str());
     }
 }
 
@@ -184,10 +193,52 @@ void MainFrame::SetAgentBusy(bool busy) {
     RefreshNav();
 }
 
-bool MainFrame::QuietBatchActive() const { return batch_mode_ || force_batch_once_; }
+bool MainFrame::QuietBatchActive() const { return batch_mode_; }
 
 void MainFrame::NotifyUser(const wxString &title, const wxString &message) {
-    show_desktop_notification(title, message);
+    const std::string t = title.utf8_str().data() ? std::string(title.utf8_str().data()) : "";
+    const std::string m = message.utf8_str().data() ? std::string(message.utf8_str().data()) : "";
+    append_log(1, "notify: " + t + " | " + m);
+    if (!show_desktop_notification(title, message)) {
+        append_log(0, "notify: desktop toast failed (org.freedesktop.Notifications)");
+    }
+    SetStatusBarMessage(message, true);
+}
+
+void MainFrame::NotifyBatchStep(const SopStep *step, const wxString &action,
+                                const wxString &happened) {
+    /* Title: step identity + human title. Body: action + what just happened. */
+    wxString title = wxString::FromUTF8("sopwin");
+    if (step) {
+        const std::string id = sop_step_id(*step);
+        const std::string dt = step->display_title();
+        title = dt.empty() ? wxString::FromUTF8(id)
+                           : wxString::Format(wxString::FromUTF8("%s — %s"),
+                                             wxString::FromUTF8(id), wxString::FromUTF8(dt));
+    }
+    wxString body = happened;
+    if (!action.empty() && !happened.empty()) {
+        body = wxString::Format(wxString::FromUTF8("%s: %s"), action, happened);
+    } else if (!action.empty()) {
+        body = action;
+    }
+    NotifyUser(title, body);
+}
+
+void MainFrame::FollowCurrentStep(bool force_scroll) {
+    preview_mode_ = false;
+    preview_step_id_.clear();
+    const std::string sid = engine_->current_step_id();
+    if (sid.empty() || !graph_) {
+        return;
+    }
+    graph_->SetSelectedStep(sid);
+    CallAfter([this, sid, force_scroll]() {
+        if (!graph_) {
+            return;
+        }
+        graph_->ScrollToStepId(sid, false, force_scroll);
+    });
 }
 
 bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolved_body) {
@@ -306,117 +357,212 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
     return true;
 }
 
-bool MainFrame::RunAgentFlowBatch(const SopStep &step, const std::string &prompt) {
+MainFrame::GuiNote MainFrame::TryFinishBatchPasteStep(const SopStep &step) {
+    /* ok+message = finished; !ok+empty = no input (skip); !ok+message = error. */
+    GuiNote note;
+    namespace fs = std::filesystem;
+    const std::string step_id = sop_step_id(step);
+    const std::string &project = engine_->options().project_dir;
+    const std::string &stage = engine_->options().stage_dir;
+
+    const auto expected = expected_files_for_step(step);
+    if (!stage.empty() && !expected.empty()) {
+        auto claimed = claim_stage_files(project, stage, expected);
+        for (const auto &m : claimed.moved) {
+            append_log(1, "batch stage: " + m);
+        }
+    }
+
+    if (!step.save_as.empty()) {
+        std::error_code ec;
+        const fs::path dest = fs::path(project) / step.save_as;
+        if (fs::is_regular_file(dest, ec)) {
+            const auto sz = fs::file_size(dest, ec);
+            if (!ec && sz > 0) {
+                engine_->mark_complete(step_id, true);
+                note.ok = true;
+                note.message = wxString::Format(
+                    wxString::FromUTF8("finished pending paste — Save-As present (%s)."),
+                    wxString::FromUTF8(step.save_as));
+                append_log(1, "batch paste finish: Save-As present " + step.save_as);
+                return note;
+            }
+        }
+    }
+
+    ensure_sop_incoming_dir(nullptr);
+    auto consumed = try_consume_sop_incoming(project, step);
+    if (!consumed.ready) {
+        append_log(2, "batch paste finish: no input yet for " + step_id + " — skip");
+        return note; /* skip */
+    }
+    if (!consumed.ok && consumed.response_text.empty() && consumed.append_count == 0) {
+        note.message = wxString::FromUTF8(consumed.message);
+        return note;
+    }
+    std::vector<SopGptAttachment> empty;
+    auto saved = save_gpt_response(project, step, consumed.response_text, empty);
+    if (!saved.ok && consumed.response_text.empty() && consumed.append_count > 0) {
+        engine_->mark_complete(step_id, true);
+        note.ok = true;
+        note.message = wxString::FromUTF8(consumed.message);
+        append_log(1, consumed.message);
+        return note;
+    }
+    if (!saved.ok) {
+        note.message = wxString::FromUTF8(saved.message);
+        append_log(0, saved.message);
+        return note;
+    }
+    auto applied = engine_->apply_gpt_save_result(step_id, saved);
+    append_log(applied.ok ? 1 : 0, applied.message);
+    note.ok = applied.ok;
+    note.message = wxString::Format(wxString::FromUTF8("finished pending paste — %s"),
+                                    wxString::FromUTF8(applied.message));
+    return note;
+}
+
+void MainFrame::FlushPendingBatchPastes() {
+    if (!QuietBatchActive() || batch_pending_paste_ids_.empty()) {
+        return;
+    }
+    std::vector<std::string> ids(batch_pending_paste_ids_.begin(), batch_pending_paste_ids_.end());
+    for (const std::string &sid : ids) {
+        if (!engine_->definition().steps.count(sid)) {
+            batch_pending_paste_ids_.erase(sid);
+            continue;
+        }
+        const SopStep &step = engine_->definition().steps.at(sid);
+        const GuiNote note = TryFinishBatchPasteStep(step);
+        if (note.ok) {
+            batch_pending_paste_ids_.erase(sid);
+            if (!note.message.empty()) {
+                NotifyBatchStep(&step, wxString::FromUTF8("Make"), note.message);
+            }
+        } else if (!note.message.empty()) {
+            /* Error claiming — do not block Make; keep pending for retry. */
+            append_log(0, "batch pending " + sid + ": " +
+                              std::string(note.message.utf8_str().data()
+                                              ? note.message.utf8_str().data()
+                                              : ""));
+            NotifyBatchStep(&step, wxString::FromUTF8("Make"), note.message);
+        } else {
+            /* No input yet — skip, never wait; try again on a later Make. */
+            append_log(1, "batch pending " + sid + ": no input — skip");
+        }
+    }
+}
+
+MainFrame::GuiNote MainFrame::RunAgentFlowBatch(const SopStep &step, const std::string &prompt) {
+    GuiNote note;
     const std::string step_id = sop_step_id(step);
     const bool is_paste = step.is_paste_get() || step.role == SopRole::Chat ||
                           step.role == SopRole::Figm;
     const bool is_code = step.is_code();
+    const std::string clip =
+        copy_title_only_ ? step.display_title() : prompt;
+    append_log(1, "batch-agent: begin " + step_id +
+                      (is_code ? " code" : is_paste ? " paste" : " other") +
+                      " prompt_bytes=" + std::to_string(prompt.size()) +
+                      (copy_title_only_ ? " copy=title" : " copy=prompt"));
 
     if (is_code) {
-        if (!copy_text_to_clipboard(wxString::FromUTF8(prompt))) {
-            SetStatusBarMessage(wxString::FromUTF8("Failed to copy prompt to clipboard."), true);
-            NotifyUser(wxString::FromUTF8("sopwin"),
-                       wxString::FromUTF8("Batch Code: failed to copy prompt."));
-            return false;
+        if (!copy_text_to_clipboard(wxString::FromUTF8(clip))) {
+            note.message = wxString::FromUTF8("failed to copy prompt to clipboard.");
+            return note;
         }
         size_t lines = 0;
         size_t chars = 0;
-        count_text_stats(wxString::FromUTF8(prompt), lines, chars);
+        count_text_stats(wxString::FromUTF8(clip), lines, chars);
         engine_->mark_complete(step_id, true);
-        const wxString msg = wxString::Format(
-            wxString::FromUTF8(
-                "Code prompt copied (%zu lines, %zu chars). Forward to Code, then Make again."),
-            lines, chars);
-        SetStatusBarMessage(msg, true);
-        NotifyUser(wxString::FromUTF8("sopwin — Code"), msg);
-        append_log(1, "batch code: prompt copied, step marked complete");
-        return true;
+        note.ok = true;
+        if (copy_title_only_) {
+            note.message = wxString::Format(
+                wxString::FromUTF8(
+                    "copied title to clipboard (%zu chars). Paste into Code, then Make."),
+                chars);
+        } else {
+            note.message = wxString::Format(
+                wxString::FromUTF8(
+                    "copied prompt to clipboard (%zu lines, %zu chars). Paste into Code, then Make."),
+                lines, chars);
+        }
+        append_log(1, "batch code: clipboard copied, step marked complete");
+        return note;
     }
 
     if (is_paste) {
-        const wxString paste_label =
-            step.role == SopRole::Figm ? wxString::FromUTF8("sopwin — Figm")
-                                       : wxString::FromUTF8("sopwin — Chat");
-        ensure_sop_incoming_dir(nullptr);
-        auto consumed = try_consume_sop_incoming(engine_->options().project_dir, step);
-        if (consumed.ready) {
-            if (!consumed.ok && consumed.response_text.empty() && consumed.append_count == 0) {
-                SetStatusBarMessage(wxString::FromUTF8(consumed.message), true);
-                NotifyUser(paste_label, wxString::FromUTF8(consumed.message));
-                return false;
-            }
-            std::vector<SopGptAttachment> empty;
-            auto saved = save_gpt_response(engine_->options().project_dir, step, consumed.response_text,
-                                           empty);
-            if (!saved.ok && consumed.response_text.empty() && consumed.append_count > 0) {
-                /* Append-To only — mark complete without Save-As body. */
-                engine_->mark_complete(step_id, true);
-                const wxString msg = wxString::FromUTF8(consumed.message);
-                SetStatusBarMessage(msg, true);
-                NotifyUser(paste_label, msg);
-                append_log(1, consumed.message);
-                return true;
-            }
-            if (!saved.ok) {
-                SetStatusBarMessage(wxString::FromUTF8(saved.message), true);
-                NotifyUser(paste_label, wxString::FromUTF8(saved.message));
-                append_log(0, saved.message);
-                return false;
-            }
-            auto applied = engine_->apply_gpt_save_result(step_id, saved);
-            append_log(applied.ok ? 1 : 0, applied.message);
-            const wxString msg = wxString::FromUTF8(applied.message);
-            SetStatusBarMessage(msg, true);
-            NotifyUser(paste_label, msg);
-            /* No select/render dialog in batch mode. */
-            return applied.ok;
+        GuiNote finished = TryFinishBatchPasteStep(step);
+        if (finished.ok) {
+            batch_pending_paste_ids_.erase(step_id);
+            return finished;
+        }
+        if (!finished.message.empty()) {
+            return finished; /* claim error */
         }
 
-        if (!copy_text_to_clipboard(wxString::FromUTF8(prompt))) {
-            SetStatusBarMessage(wxString::FromUTF8("Failed to copy prompt to clipboard."), true);
-            NotifyUser(paste_label, wxString::FromUTF8("Batch: failed to copy prompt."));
-            return false;
+        if (!copy_text_to_clipboard(wxString::FromUTF8(clip))) {
+            note.message = wxString::FromUTF8("failed to copy prompt to clipboard.");
+            return note;
         }
         size_t lines = 0;
         size_t chars = 0;
-        count_text_stats(wxString::FromUTF8(prompt), lines, chars);
-        const wxString msg = wxString::Format(
-            wxString::FromUTF8(
-                "Prompt copied (%zu lines, %zu chars). Drop response / Append-To files "
-                "into /tmp/incoming, then Make again."),
-            lines, chars);
-        SetStatusBarMessage(msg, true);
-        NotifyUser(paste_label, msg);
-        append_log(1, "batch paste: prompt copied; waiting for /tmp/incoming");
-        return true; /* stay incomplete until incoming files appear */
+        count_text_stats(wxString::FromUTF8(clip), lines, chars);
+        /* Batch: copy + advance now; claim incoming on a later Make if present. */
+        engine_->mark_complete(step_id, true);
+        batch_pending_paste_ids_.insert(step_id);
+        const std::string drop_name =
+            step.save_as.empty() ? std::string("response.md")
+                                 : std::filesystem::path(step.save_as).filename().string();
+        note.ok = true;
+        if (copy_title_only_) {
+            note.message = wxString::Format(
+                wxString::FromUTF8(
+                    "copied title to clipboard (%zu chars). "
+                    "Drop %s into /tmp/incoming (or %s); next Make will claim it."),
+                chars, wxString::FromUTF8(drop_name),
+                wxString::FromUTF8(step.save_as.empty() ? drop_name : step.save_as));
+        } else {
+            note.message = wxString::Format(
+                wxString::FromUTF8(
+                    "copied prompt to clipboard (%zu lines, %zu chars). "
+                    "Drop %s into /tmp/incoming (or %s); next Make will claim it."),
+                lines, chars, wxString::FromUTF8(drop_name),
+                wxString::FromUTF8(step.save_as.empty() ? drop_name : step.save_as));
+        }
+        append_log(1, "batch paste: clipboard copied, pending claim " + step_id);
+        return note;
     }
 
-    SetStatusBarMessage(wxString::FromUTF8("Batch mode has no quiet path for this role."), true);
-    return false;
+    note.message = wxString::FromUTF8("Batch mode has no quiet path for this role.");
+    return note;
 }
 
-bool MainFrame::RunAgentFlow(const SopStep &step) {
+MainFrame::GuiNote MainFrame::RunAgentFlow(const SopStep &step) {
+    GuiNote note;
     if (agent_busy_) {
-        SetStatusBarMessage(wxString::FromUTF8("An agent is already running."), true);
-        return false;
+        note.message = wxString::FromUTF8("An agent is already running.");
+        return note;
     }
     std::string prompt;
     if (!ResolveStepInteractions(step, &prompt)) {
-        SetStatusBarMessage(wxString::FromUTF8("Step interaction cancelled."), true);
-        return false;
+        note.message = wxString::FromUTF8("Step interaction cancelled.");
+        return note;
     }
 
     if (QuietBatchActive() &&
         (step.is_paste_get() || step.is_code() || step.role == SopRole::Chat ||
          step.role == SopRole::Figm)) {
+        append_log(2, "agent: quiet batch path for " + sop_step_id(step));
         return RunAgentFlowBatch(step, prompt);
     }
+    append_log(2, "agent: dialog path for " + sop_step_id(step));
 
     const SopAgents agents = load_agents(engine_->options().project_dir);
     const std::string cmdline = agent_cmdline_for_role(agents, step.role_slug);
     if (cmdline.empty()) {
-        SetStatusBarMessage(wxString::FromUTF8("No agent configured for this role."), true);
-        return false;
+        note.message = wxString::FromUTF8("No agent configured for this role.");
+        return note;
     }
 
     const std::string step_id = sop_step_id(step);
@@ -484,7 +630,9 @@ bool MainFrame::RunAgentFlow(const SopStep &step) {
             RefreshAll();
         });
     }).detach();
-    return true;
+    note.ok = true;
+    note.message = wxString::FromUTF8("Running agent…");
+    return note;
 }
 
 bool MainFrame::MaybeOpenChatAgentForCurrent() {
@@ -496,9 +644,13 @@ bool MainFrame::MaybeOpenChatAgentForCurrent() {
     if (engine_->is_complete(sid)) {
         return false;
     }
-    const bool ok = RunAgentFlow(*step);
+    /* RunAgentFlow already picks batch vs dialog from QuietBatchActive(). */
+    const GuiNote note = RunAgentFlow(*step);
+    if (QuietBatchActive() && !note.message.empty()) {
+        NotifyBatchStep(step, wxString::FromUTF8("Make"), note.message);
+    }
     RefreshAll();
-    return ok;
+    return note.ok;
 }
 
 bool MainFrame::CopyStepPrompt(const SopStep &step, wxString *err) {
@@ -508,21 +660,30 @@ bool MainFrame::CopyStepPrompt(const SopStep &step, wxString *err) {
         }
         return false;
     }
-    const wxString text = wxString::FromUTF8(step.body);
+    const wxString text = wxString::FromUTF8(copy_title_only_ ? step.display_title() : step.body);
     if (!copy_text_to_clipboard(text)) {
+        const wxString msg = wxString::FromUTF8("Clipboard copy failed.");
         if (err) {
-            *err = wxString::FromUTF8("Failed to copy prompt to clipboard.");
+            *err = msg;
         }
         return false;
     }
     size_t lines = 0;
     size_t chars = 0;
     count_text_stats(text, lines, chars);
-    SetStatusBarMessage(wxString::Format(
-                            wxString::FromUTF8("Prompt has been copied to the clipboard: %zu lines, %zu chars."),
-                            lines, chars),
-                        true);
-    append_log(1, "prompt copied to clipboard");
+    if (copy_title_only_) {
+        SetStatusBarMessage(wxString::Format(
+                                wxString::FromUTF8("Title copied to the clipboard: %zu chars."), chars),
+                            true);
+        append_log(1, "title copied to clipboard");
+    } else {
+        SetStatusBarMessage(wxString::Format(
+                                wxString::FromUTF8(
+                                    "Prompt has been copied to the clipboard: %zu lines, %zu chars."),
+                                lines, chars),
+                            true);
+        append_log(1, "prompt copied to clipboard");
+    }
     return true;
 }
 
@@ -567,13 +728,20 @@ void MainFrame::DoCopy() {
         return;
     }
     if (step->is_paste_get() || step->is_code()) {
-        RunAgentFlow(*step);
+        const GuiNote note = RunAgentFlow(*step);
+        if (!note.message.empty()) {
+            if (QuietBatchActive()) {
+                NotifyBatchStep(step, wxString::FromUTF8("Copy"), note.message);
+            } else {
+                SetStatusBarMessage(note.message, true);
+            }
+        }
         RefreshAll();
         return;
     }
     wxString err;
     if (!CopyStepPrompt(*step, &err)) {
-        SetStatusBarMessage(err, true);
+        NotifyUser(wxString::FromUTF8("Copy"), err);
     }
     RefreshProgressBar();
     RefreshStepView();
@@ -686,7 +854,7 @@ void MainFrame::PreviewJoin(const SopGraphJoin &join) {
         id_list = wxString::FromUTF8(join.id);
     }
 
-    role_icon_->SetBitmap(wxArtProvider::GetBitmap(wxART_INFORMATION, wxART_BUTTON, wxSize(28, 28)));
+    role_icon_->SetBitmap(tabler_icon("info-circle", wxSize(28, 28)));
     role_label_->SetLabel(wxString::Format(wxString::FromUTF8("%s  ·  joining node"), kind));
     title_label_->SetLabel(id_list);
     desc_label_->SetLabel(wxString::FromUTF8("id: list of actual nodes"));
@@ -752,20 +920,20 @@ void MainFrame::RefreshActionTool() {
     const SopStep *step = engine_->step_at(engine_->current_index());
 
     wxString label = wxString::FromUTF8("Execute");
-    wxArtID art = wxART_EXECUTABLE_FILE;
+    const char *icon = "player-play";
     wxString help = wxString::FromUTF8("Run this step and stay here (Ctrl+Enter)");
     wxString menu_label = wxString::FromUTF8("&Execute\tCtrl-Enter");
 
     if (step && step->is_paste_get()) {
         label = wxString::FromUTF8("Get");
-        art = wxART_GO_DOWN;
+        icon = "download";
         help = step->is_figm_get()
                    ? wxString::FromUTF8("Copy prompt for Figma Make (Ctrl+Enter)")
                    : wxString::FromUTF8("Copy prompt and open Paste Response (Ctrl+Enter)");
         menu_label = wxString::FromUTF8("&Get\tCtrl-Enter");
     } else if (step && step->is_codex()) {
         label = wxString::FromUTF8("Code");
-        art = wxART_COPY;
+        icon = "copy";
         help = wxString::FromUTF8("Run code agent (Ctrl+Enter)");
         menu_label = wxString::FromUTF8("&Code\tCtrl-Enter");
     }
@@ -781,8 +949,8 @@ void MainFrame::RefreshActionTool() {
         toolbar_->DeleteTool(ID_COPY);
     }
 
-    toolbar_->InsertTool(pos, ID_EXECUTE, label, wxArtProvider::GetBitmap(art, wxART_TOOLBAR), wxNullBitmap,
-                         wxITEM_NORMAL, help);
+    toolbar_->InsertTool(pos, ID_EXECUTE, label, tabler_icon(icon, wxSize(24, 24)), wxNullBitmap, wxITEM_NORMAL,
+                         help);
     toolbar_->Realize();
 
     if (action_menu_item_) {

@@ -88,6 +88,10 @@ public:
 
     bool is_included(const std::string &step_id) const;
     bool is_excluded(const std::string &step_id) const;
+    /* Require-* not met (config-ignored). Distinct from choice-excluded. */
+    bool is_config_ignored(const std::string &step_id) const;
+    /* On a Select group and not the active choice (and not config-ignored). */
+    bool is_choice_excluded(const std::string &step_id) const;
     void set_step_excluded(const std::string &step_id, bool excluded);
 
     bool activate_branch(int seq, const std::string &step_id);

@@ -11,7 +11,6 @@
 #include <wx/dcbuffer.h>
 #include <wx/dcclient.h>
 #include <wx/graphics.h>
-#include <wx/artprov.h>
 #include <wx/menu.h>
 #include <algorithm>
 #include <cmath>
@@ -20,17 +19,15 @@
 #include <vector>
 
 #include "gui/graph_canvas_layout.hpp"
+#include "gui/theme.hpp"
 
 namespace {
 
-wxMenuItem *AppendMenuItem(wxMenu *menu, int id, const wxString &label, const wxArtID &art) {
-    auto *item = new wxMenuItem(menu, id, label);
-    item->SetBitmap(wxArtProvider::GetBitmap(art, wxART_MENU, wxSize(16, 16)));
-    menu->Append(item);
-    return item;
+wxMenuItem *AppendMenuItem(wxMenu *menu, int id, const wxString &label, const char *tabler) {
+    return AppendIconMenuItem(menu, id, label, tabler);
 }
 
-wxMenuItem *AppendCheckMenuItem(wxMenu *menu, int id, const wxString &label, const wxArtID & /*art*/) {
+wxMenuItem *AppendCheckMenuItem(wxMenu *menu, int id, const wxString &label, const char * /*tabler*/) {
     /* GTK rejects SetBitmap on wxITEM_CHECK (not an image menu item). */
     return menu->AppendCheckItem(id, label);
 }
@@ -253,20 +250,22 @@ void SopGraphCanvas::FinishPanAnimation() {
     Refresh(false);
 }
 
-void SopGraphCanvas::ScrollToStepId(const std::string &step_id, bool animated) {
+void SopGraphCanvas::ScrollToStepId(const std::string &step_id, bool animated, bool force) {
     const auto focus = CollectFocusNodes(step_id);
     if (focus.empty()) {
         return;
     }
     const wxSize client = GetClientSize();
     if (client.x < 20 || client.y < 20) {
-        CallAfter([this, step_id, animated]() {
-            CallAfter([this, step_id, animated]() { ScrollToStepId(step_id, animated); });
+        CallAfter([this, step_id, animated, force]() {
+            CallAfter([this, step_id, animated, force]() {
+                ScrollToStepId(step_id, animated, force);
+            });
         });
         return;
     }
-    /* Already fully on screen: keep current pan. */
-    if (AreNodesInViewport(focus)) {
+    /* Already fully on screen: keep current pan (unless force). */
+    if (!force && AreNodesInViewport(focus)) {
         return;
     }
     if (pan_anim_timer_.IsRunning()) {
@@ -395,6 +394,39 @@ void SopGraphCanvas::RedrawGraph() {
     ScrollToCurrentNode(false);
 }
 
+bool SopGraphCanvas::ShouldShowStep(const std::string &step_id) const {
+    if (!engine_) {
+        return true;
+    }
+    if (!show_ignored_ && engine_->is_config_ignored(step_id)) {
+        return false;
+    }
+    if (!show_excluded_ && engine_->is_choice_excluded(step_id)) {
+        return false;
+    }
+    return true;
+}
+
+void SopGraphCanvas::SetShowExcludedNodes(bool show) {
+    if (show_excluded_ == show) {
+        return;
+    }
+    show_excluded_ = show;
+    layout_cols_key_ = 0;
+    RelayoutIfNeeded();
+    Refresh(false);
+}
+
+void SopGraphCanvas::SetShowIgnoredNodes(bool show) {
+    if (show_ignored_ == show) {
+        return;
+    }
+    show_ignored_ = show;
+    layout_cols_key_ = 0;
+    RelayoutIfNeeded();
+    Refresh(false);
+}
+
 void SopGraphCanvas::SetDesignMode(bool enabled) {
     if (design_mode_ == enabled) {
         return;
@@ -403,19 +435,19 @@ void SopGraphCanvas::SetDesignMode(bool enabled) {
     drag_node_ = -1;
     drag_join_ = -1;
     if (!design_mode_) {
-        design_pos_.clear();
+        /* Keep current node positions — do not RelayoutGraph on exit. */
+        RememberDesignPositions();
         hidden_step_ids_.clear();
         model_.aliases().clear();
-        layout_cols_key_ = 0;
-        RelayoutIfNeeded();
+        FinalizeGraphTopology();
+        ApplyDesignPositions();
+        UpdateGraphExtents();
         ReportStatus(wxString::FromUTF8("Design mode off."));
+        SetCursor(wxCursor(wxCURSOR_HAND));
     } else {
         RememberDesignPositions();
         ReportStatus(wxString::FromUTF8("Design mode on — drag nodes; Del = placeholder join."));
         SetCursor(wxCursor(wxCURSOR_SIZING));
-    }
-    if (!design_mode_) {
-        SetCursor(wxCursor(wxCURSOR_HAND));
     }
     Refresh(false);
 }
@@ -563,7 +595,7 @@ void SopGraphCanvas::ShowNodeContextMenu(const wxPoint &screen_pos, const std::s
     context_step_id_ = step_id;
     const SopStep &step = engine_->definition().steps.at(step_id);
     wxMenu menu;
-    auto *excluded = AppendCheckMenuItem(&menu, ID_CTX_EXCLUDED, wxString::FromUTF8("Excluded"), wxART_DELETE);
+    auto *excluded = AppendCheckMenuItem(&menu, ID_CTX_EXCLUDED, wxString::FromUTF8("Excluded"), "trash");
     excluded->Check(engine_->is_excluded(step_id));
     const SopGraphNode *node = nullptr;
     for (const auto *n : steps_) {
@@ -573,28 +605,28 @@ void SopGraphCanvas::ShowNodeContextMenu(const wxPoint &screen_pos, const std::s
         }
     }
     wxMenuItem *move_item =
-        AppendMenuItem(&menu, ID_CTX_MOVE_HERE, wxString::FromUTF8("Move to here"), wxART_GOTO_FIRST);
+        AppendMenuItem(&menu, ID_CTX_MOVE_HERE, wxString::FromUTF8("Move to here"), "map-pin");
     if (!node || !node->on_active_path) {
         move_item->Enable(false);
     }
     wxString cmd_label = wxString::FromUTF8("Execute");
-    wxArtID cmd_art = wxART_EXECUTABLE_FILE;
+    const char *cmd_icon = "player-play";
     if (step.is_paste_get()) {
         cmd_label = wxString::FromUTF8("Get");
-        cmd_art = wxART_GO_DOWN;
+        cmd_icon = "download";
     } else if (step.is_codex()) {
         cmd_label = wxString::FromUTF8("Code");
-        cmd_art = wxART_COPY;
+        cmd_icon = "copy";
     } else if (step.is_prompt_copy()) {
         cmd_label = wxString::FromUTF8("Get");
-        cmd_art = wxART_COPY;
+        cmd_icon = "copy";
     } else if (!step.is_automatable()) {
         cmd_label = wxString::FromUTF8("Make");
-        cmd_art = wxART_GO_FORWARD;
+        cmd_icon = "player-skip-forward";
     }
-    AppendMenuItem(&menu, ID_CTX_EXECUTE, cmd_label, cmd_art);
+    AppendMenuItem(&menu, ID_CTX_EXECUTE, cmd_label, cmd_icon);
     menu.AppendSeparator();
-    AppendMenuItem(&menu, ID_REDRAW, wxString::FromUTF8("Redraw"), wxART_REFRESH);
+    AppendMenuItem(&menu, ID_REDRAW, wxString::FromUTF8("Redraw"), "refresh");
     PopupMenu(&menu, screen_pos);
 }
 
@@ -645,19 +677,11 @@ void SopGraphCanvas::OnMouseDown(wxMouseEvent &evt) {
         const std::string step_id = steps_[static_cast<size_t>(hit)]->step_id;
         const int seq = steps_[static_cast<size_t>(hit)]->seq;
         const bool on_path = steps_[static_cast<size_t>(hit)]->on_active_path;
-        const wxPoint node_pos(steps_[static_cast<size_t>(hit)]->pos.x,
-                               steps_[static_cast<size_t>(hit)]->pos.y);
+        const bool included = steps_[static_cast<size_t>(hit)]->included;
         const auto &def = engine_->definition();
         const auto git = def.branch_groups.find(seq);
-        if (!design_mode_ && git != def.branch_groups.end() && git->second.step_ids.size() > 1 &&
-            branch_activate_fn_) {
-            /* Select alternatives: clicking one makes it active and others inactive. */
-            if (git->second.kind == SopBranchKind::Select || engine_->is_excluded(step_id) || !on_path) {
-                branch_activate_fn_(seq, step_id);
-                /* RefreshAll already selected/previewed; node pointers are new. */
-                return;
-            }
-        }
+
+        /* Always select + preview — including config-disabled / grayed nodes. */
         selected_step_id_ = step_id;
         selected_join_id_.clear();
         tab_focus_node_ = hit;
@@ -669,6 +693,22 @@ void SopGraphCanvas::OnMouseDown(wxMouseEvent &evt) {
         }
         if (step_select_) {
             step_select_(step_id);
+        }
+
+        /* Selective path: only the bottom-right state icon switches the active
+         * alternative (body click previews only). Require-* disabled stay previewable. */
+        const bool on_state_icon = HitTestNodeStateIcon(gpt) == hit;
+        if (on_state_icon && !design_mode_ && git != def.branch_groups.end() &&
+            git->second.step_ids.size() > 1 && branch_activate_fn_) {
+            const auto sit = def.steps.find(step_id);
+            const bool config_ok =
+                sit != def.steps.end() &&
+                step_satisfies_config(sit->second.require, engine_->suite_config());
+            if (config_ok && (!included || !on_path)) {
+                branch_activate_fn_(seq, step_id);
+                /* RefreshAll re-selects/previews; node pointers are new. */
+                return;
+            }
         }
         if (design_mode_) {
             /* Re-resolve hit after any incidental refresh. */
@@ -691,7 +731,6 @@ void SopGraphCanvas::OnMouseDown(wxMouseEvent &evt) {
                 CaptureMouse();
                 SetCursor(wxCursor(wxCURSOR_SIZING));
             }
-            (void)node_pos;
         }
         Refresh(false);
         return;
@@ -877,7 +916,7 @@ void SopGraphCanvas::OnContextMenu(wxContextMenuEvent &evt) {
         ShowNodeContextMenu(client, steps_[static_cast<size_t>(hit)]->step_id);
     } else {
         wxMenu menu;
-        AppendMenuItem(&menu, ID_REDRAW, wxString::FromUTF8("Redraw"), wxART_REFRESH);
+        AppendMenuItem(&menu, ID_REDRAW, wxString::FromUTF8("Redraw"), "refresh");
         PopupMenu(&menu, client);
     }
 }

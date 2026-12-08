@@ -61,6 +61,7 @@ static void usage(FILE *out) {
           "  -s, --suite NAME     SOP suite under suite/ (default: worldman)\n"
           "  -S, --sop-dir DIR    SOP directory (overrides --suite / LANG branch)\n"
           "      --stage-dir DIR  watch DIR for incoming files (also SOP_STAGE_DIR)\n"
+          "  -b, --batch          enable Batch mode on start (GUI)\n"
           "  -c, --console        alias for: run (deprecated)\n"
           "  -g, --gui            alias for: open (deprecated)\n"
           "  -C, --chdir DIR      project directory (default: cwd or nearest .git)\n"
@@ -132,6 +133,7 @@ int main(int argc, char **argv) {
     std::string stage_dir_cli;
     bool force_console = false;
     bool force_gui = false;
+    bool batch_on_start = false;
     SopCmd cmd = SopCmd::Open;
 
     static const struct option long_opts[] = {
@@ -139,6 +141,7 @@ int main(int argc, char **argv) {
         {"sop-dir", required_argument, NULL, 'S'},
         {"sop", required_argument, NULL, 'S'}, /* deprecated alias */
         {"stage-dir", required_argument, NULL, OPT_STAGE_DIR},
+        {"batch", no_argument, NULL, 'b'},
         {"console", no_argument, NULL, 'c'},
         {"gui", no_argument, NULL, 'g'},
         {"chdir", required_argument, NULL, 'C'},
@@ -155,7 +158,7 @@ int main(int argc, char **argv) {
         if (optind < argc && argv[optind] && argv[optind][0] != '-') {
             break;
         }
-        int c = getopt_long(argc, argv, "+s:S:cgC:vqh", long_opts, NULL);
+        int c = getopt_long(argc, argv, "+s:S:bcgC:vqh", long_opts, NULL);
         if (c == -1) {
             break;
         }
@@ -165,6 +168,9 @@ int main(int argc, char **argv) {
             break;
         case 'S':
             sop_dir = optarg;
+            break;
+        case 'b':
+            batch_on_start = true;
             break;
         case 'c':
             force_console = true;
@@ -237,6 +243,7 @@ int main(int argc, char **argv) {
 
     SopRuntimeOptions opts;
     opts.verbose = verbose;
+    opts.batch = batch_on_start;
     const std::string branch = suite_branch_from_env();
     opts.sop_dir = resolve_sop_dir(sop_dir, suite, branch, source_root);
 

@@ -5,7 +5,7 @@
 #include <memory>
 
 /*
- * System-wide Super+Shift+F11 / F12 (X11). Callbacks run on the wx main thread.
+ * System-wide Super+Shift+F11 Back / F12 Make (X11). Callbacks on wx main thread.
  * No-op when X11 is unavailable.
  */
 class SopGlobalHotkeys {

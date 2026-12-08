@@ -134,6 +134,27 @@ static void test_zwrap_enters_left() {
     CHECK(pts.front().x == from.x + fs.x); /* exit parent right */
     CHECK(pts.back().x == to.x);           /* left port x */
     CHECK(pts.back().y == to.y + ts.y / 2);
+    /* Left fold (bus → down into target) stays on-canvas, not past x=0. */
+    CHECK(pts.size() >= 6);
+    CHECK(pts[3].x >= 0);
+    CHECK(pts[3].x < to.x);
+    CHECK(pts[4].x == pts[3].x);
+}
+
+static void test_zwrap_fold_beside_endpoints() {
+    /* Folds are short stubs beside src/dst — not far past the row edges. */
+    GraphPoint from{300, 20};
+    GraphSize fs{80, 40};
+    GraphPoint to{40, 160};
+    GraphSize ts{80, 40};
+    const GraphPoint from_r = port_right(from, fs);
+    const GraphPoint to_l = port_left(to, ts);
+    auto pts = route_wrap_to_next_row(from_r, to_l, from.x + fs.x, to.x, (from.y + fs.y + to.y) / 2);
+    CHECK(pts.size() == 6);
+    CHECK(pts[1].x == from_r.x + kRouteStub);
+    CHECK(pts[3].x == to_l.x - kRouteStub);
+    CHECK(pts[3].x < to_l.x);
+    CHECK(pts[5] == to_l);
 }
 
 static void test_node_to_point_zwrap_five_fold() {
@@ -233,6 +254,62 @@ static void test_multiparent_io() {
     }
     CHECK(to_hub == 2);
     CHECK(from_hub == 1);
+}
+
+static void test_lone_option_still_wires_to_hub() {
+    /* Branch group has a/z, but only the active alt is on the canvas (excluded
+     * alt omitted). Must still draw visible_alt → hub (not a gap before hub). */
+    SopDefinition def;
+    SopStep a;
+    a.seq = 40;
+    a.variant = 'a';
+    a.role = SopRole::Chat;
+    a.name = "create_seed";
+    def.steps["040achat"] = a;
+    SopStep z;
+    z.seq = 40;
+    z.variant = 'z';
+    z.role = SopRole::Code;
+    z.name = "create_seed";
+    def.steps["040zcode"] = z;
+    SopStep n;
+    n.seq = 50;
+    n.variant = 'a';
+    n.role = SopRole::Chat;
+    n.name = "write_backend";
+    n.parents = {"hub1"};
+    def.steps["050achat"] = n;
+    SopJoinHub hub;
+    hub.id = "hub1";
+    hub.parents = {"040a", "040z"};
+    def.join_hubs.push_back(hub);
+    def.seq_order = {40, 50};
+    def.branch_groups[40] = {40, SopBranchKind::Select, {"040achat", "040zcode"}};
+    def.branch_groups[50] = {50, SopBranchKind::None, {"050achat"}};
+
+    GraphModel m;
+    place_step(m, "040achat", 40, 40, 80, true);
+    /* 040zcode intentionally not placed — excluded from view */
+    place_step(m, "050achat", 50, 200, 80, true);
+    m.seed_hubs(def);
+    JoinNode *j = m.find_join("hub1");
+    CHECK(j);
+    j->pos = {160, 90};
+    m.bind_hub_io(def, {"040achat", "050achat"});
+    m.wire_edges(def);
+
+    int alt_to_hub = 0;
+    int hub_to_next = 0;
+    for (const GraphEdge &e : m.edges()) {
+        if (e.from_id == "040achat" && e.to_id == "hub1") {
+            alt_to_hub++;
+        }
+        if (e.from_id == "hub1" && e.to_id == "050achat") {
+            hub_to_next++;
+        }
+    }
+    CHECK(alt_to_hub == 1);
+    CHECK(hub_to_next == 1);
 }
 
 static void test_select_single_merge_exit() {
@@ -530,11 +607,13 @@ static void test_alias_resolve() {
 
 int main() {
     test_zwrap_enters_left();
+    test_zwrap_fold_beside_endpoints();
     test_node_to_point_zwrap_five_fold();
     test_vertical_not_zwrap();
     test_bus_coalesce();
     test_bus_fork_enters_left();
     test_multiparent_io();
+    test_lone_option_still_wires_to_hub();
     test_select_single_merge_exit();
     test_share_reduced_keeps_io();
     test_conjoin_hub_placeholder();

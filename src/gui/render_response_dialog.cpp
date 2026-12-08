@@ -8,7 +8,6 @@
 #include "gui/theme.hpp"
 #include "gui/display_util.hpp"
 
-#include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/clipbrd.h>
@@ -64,7 +63,7 @@ SopRenderResponseDialog::SopRenderResponseDialog(wxWindow *parent, const SopGptS
 
     auto *header = new wxBoxSizer(wxHORIZONTAL);
     header->Add(new wxStaticBitmap(this, wxID_ANY,
-                                   wxArtProvider::GetBitmap(wxART_INFORMATION, wxART_OTHER, wxSize(32, 32))),
+                                   tabler_icon("info-circle", wxSize(32, 32))),
                 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
     auto *header_col = new wxBoxSizer(wxVERTICAL);
     auto *title = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Review saved GPT output"));
@@ -87,7 +86,7 @@ SopRenderResponseDialog::SopRenderResponseDialog(wxWindow *parent, const SopGptS
     auto *left = new wxBoxSizer(wxVERTICAL);
     auto *contents_hdr = new wxBoxSizer(wxHORIZONTAL);
     contents_hdr->Add(new wxStaticBitmap(this, wxID_ANY,
-                                         wxArtProvider::GetBitmap(wxART_NORMAL_FILE, wxART_BUTTON, wxSize(16, 16))),
+                                         tabler_icon("file-text", wxSize(16, 16))),
                       0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     auto *contents_label = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Contents"));
     wxFont cl_font = contents_label->GetFont();
@@ -109,7 +108,7 @@ SopRenderResponseDialog::SopRenderResponseDialog(wxWindow *parent, const SopGptS
     auto *right = new wxBoxSizer(wxVERTICAL);
     auto *view_hdr = new wxBoxSizer(wxHORIZONTAL);
     view_hdr->Add(new wxStaticBitmap(this, wxID_ANY,
-                                     wxArtProvider::GetBitmap(wxART_REPORT_VIEW, wxART_BUTTON, wxSize(16, 16))),
+                                     tabler_icon("binary-tree", wxSize(16, 16))),
                   0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     auto *view_label = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("View"));
     wxFont vl_font = view_label->GetFont();
@@ -127,7 +126,7 @@ SopRenderResponseDialog::SopRenderResponseDialog(wxWindow *parent, const SopGptS
     root->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
     auto *att_hdr = new wxBoxSizer(wxHORIZONTAL);
     att_hdr->Add(new wxStaticBitmap(this, wxID_ANY,
-                                    wxArtProvider::GetBitmap(wxART_FOLDER, wxART_BUTTON, wxSize(16, 16))),
+                                    tabler_icon("folder", wxSize(16, 16))),
                  0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     auto *att_label = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Attachments"));
     wxFont al_font = att_label->GetFont();
@@ -154,9 +153,9 @@ SopRenderResponseDialog::SopRenderResponseDialog(wxWindow *parent, const SopGptS
     btn_row->Add(auto_copy_box_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
     btn_row->AddStretchSpacer(1);
     auto *copy_btn = new wxButton(this, wxID_ANY, wxString::FromUTF8("Copy"));
-    copy_btn->SetBitmap(wxArtProvider::GetBitmap(wxART_COPY, wxART_BUTTON, wxSize(16, 16)));
+    copy_btn->SetBitmap(tabler_icon("copy", wxSize(16, 16)));
     auto *close_btn = new wxButton(this, wxID_ANY, wxString::FromUTF8("Close"));
-    close_btn->SetBitmap(wxArtProvider::GetBitmap(wxART_CLOSE, wxART_BUTTON, wxSize(16, 16)));
+    close_btn->SetBitmap(tabler_icon("x", wxSize(16, 16)));
     copy_btn->Bind(wxEVT_BUTTON, &SopRenderResponseDialog::OnCopy, this);
     close_btn->Bind(wxEVT_BUTTON, &SopRenderResponseDialog::OnClose, this);
     btn_row->Add(copy_btn, 0, wxRIGHT, 8);
@@ -167,7 +166,7 @@ SopRenderResponseDialog::SopRenderResponseDialog(wxWindow *parent, const SopGptS
     status_panel->SetBackgroundColour(ios_card());
     auto *status_row = new wxBoxSizer(wxHORIZONTAL);
     status_row->Add(new wxStaticBitmap(status_panel, wxID_ANY,
-                                       wxArtProvider::GetBitmap(wxART_INFORMATION, wxART_BUTTON, wxSize(14, 14))),
+                                       tabler_icon("info-circle", wxSize(14, 14))),
                     0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 8);
     status_label_ = new wxStaticText(status_panel, wxID_ANY,
                                      wxString::FromUTF8("Select a content part or attachment to review."));

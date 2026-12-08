@@ -1,5 +1,57 @@
 soptools (1.3.1) unstable; urgency=medium
 
+  * sopwin Help → Legends: dialog explaining graph overlays (state icons,
+    kind badges, role icons) and colour dots (node fills, join discs, edges).
+  * sopwin Config: leaf items get Ctrl+1…9 then Ctrl+0 in menu order (enums,
+    bits, Reset) until digits run out; F1 lists them.
+  * sopwin: all GUI icons use Tabler Icons outline PNGs (Depends: tabler-icons).
+  * sopwin graph: when only one Select alt is visible, still wire step→hub
+    (option_ids was set before the lone-alt bail-out → gap before hub arrow).
+  * sopwin graph: Z-wrap folds use short stubs beside endpoints (not past the
+    row edges) so pan no longer clips the left fold and the bus looks whole;
+    stroke rounded paths segment-by-segment; reserve wrap gutters in layout.
+  * sopwin: leaving Design mode keeps the current graph layout (no re-layout).
+  * sopwin Options menu (before View): Batch mode (moved from Procedure);
+    Copy title only (default off, Ctrl+T) — clipboard gets step title.
+  * sopwin View: Show excluded nodes (default off — unchosen Select options)
+    and Show ignored nodes (default on — Require-* unmet).
+  * sopwin: fix X11 clipboard serve — use target as property when request
+    property is None (paste was empty after batch Make); XLockDisplay.
+  * sopwin: rebuild Config menu after load_sop (was stuck on “(no suite
+    schema)” because the menu was built before schema load).
+  * sopwin: global Make/Back never Raise the window; notify urgency normal
+    (critical could present the app); clipboard owner is unmapped InputOnly.
+  * sopwin batch chat/paste: copy+advance immediately; next Make claims
+    pending /tmp/incoming or Save-As if present, otherwise skips (no gate).
+  * sopwin: batch toasts use step id+title as title, body is
+    `Action: what happened` (e.g. Make: copied prompt to clipboard …).
+  * sopwin: batch auto-run pause/finish toasts from GUI; Make toasts from
+    GuiNote only.
+  * sopwin: CLIPBOARD via Xlib (ICCCM owner thread — no xclip); toast on copy
+    failure; -b/--batch enables Batch mode on start; global Make = GUI DoMake.
+  * sopwin: notifications are plain `notify-send --urgency=critical` (no
+    transient / app-name tricks); Make/Back clear preview and force-scroll
+    the active graph node into view.
+  * sopwin batch paste (e.g. 100a): complete when Save-As is already on disk
+    or claimed from stagedir — not only /tmp/incoming; toast names the
+    expected drop file (`workflows.md` / Save-As path).
+  * sopwin: global Make raises the window, toasts when busy/shell-running
+    (was silent → looked stuck vs GUI); notify only on real advance; toast
+    title includes SOP step id (`001afigm — …`).
+  * sopwin: Ctrl+B toggles Batch on and off (was stuck off — menu accel +
+    accelerator table double-fired); GUI Make uses quiet path + notifications
+    whenever Batch is on.
+  * sopwin: smaller hub join discs; default graph|content sash is 1:1 (taller
+    graph pane) until the user drags it.
+  * sopwin: Ctrl+B toggles Batch mode (with notification). Global Make (Win+
+    Shift+F12) matches GUI Make — quiet only when Batch is on (no force-batch
+    once); sync-complete Code/paste advances in the same Make.
+  * sopwin graph: per-node state icon (green/gray dot, green check, red cross);
+    click the icon to switch selective path — body click only previews.
+  * sopwin: batch Make notifications use the step title and auto-hide after
+    timeout (Show(0) was sticky Timeout_Never).
+  * sopwin graph: config-disabled / grayed nodes are selectable; click updates
+    the content pane (activate only when suite config allows).
   * sopwin: suite schema.json — Require-Any/None/<enum> enablement; Config
     menu (enums, bits, Reset); edges gray when either endpoint grayed;
     persist config.* in sop/status. WorldMan 2.4.0 use-figma Require-*.

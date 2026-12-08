@@ -5,7 +5,6 @@
 #include "model/model.hpp"
 
 #include <wx/wx.h>
-#include <wx/artprov.h>
 #include <wx/bmpbuttn.h>
 #include <wx/menu.h>
 #include <wx/sizer.h>
@@ -24,6 +23,9 @@ wxColour ios_error();
 wxColour ios_orange();
 wxColour ios_sky();
 
+/* Tabler Icons outline PNG from /usr/share/tabler-icons (package tabler-icons). */
+wxBitmap tabler_icon(const char *name, const wxSize &size);
+
 wxBitmap role_icon(const SopStep &step, const wxSize &size);
 wxString status_text(const SopStep &step);
 wxColour status_colour(const SopStep &step);
@@ -40,7 +42,7 @@ void AddShortcutRows(wxWindow *parent, wxFlexGridSizer *grid,
                      std::initializer_list<std::pair<const char *, const char *>> rows);
 wxPanel *MakeShortcutSection(wxWindow *parent, const wxString &title,
                              std::initializer_list<std::pair<const char *, const char *>> rows);
-wxMenuItem *AppendIconMenuItem(wxMenu *menu, int id, const wxString &label, const wxArtID &art);
-wxMenuItem *AppendIconCheckItem(wxMenu *menu, int id, const wxString &label, const wxArtID &art);
+wxMenuItem *AppendIconMenuItem(wxMenu *menu, int id, const wxString &label, const char *tabler);
+wxMenuItem *AppendIconCheckItem(wxMenu *menu, int id, const wxString &label, const char *tabler);
 
 #endif /* GUI_THEME_HPP */

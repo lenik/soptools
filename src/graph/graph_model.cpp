@@ -530,14 +530,20 @@ void GraphModel::wire_edges(const SopDefinition &def) {
                 continue;
             }
             g.options.push_back(s);
-            option_ids.insert(id);
             left = std::min(left, s->pos.x);
             top = std::min(top, s->pos.y);
             right = std::max(right, s->pos.x + s->size.x);
             bottom = std::max(bottom, s->pos.y + s->size.y);
         }
+        /* Only a real multi-option fan marks option_ids. A lone visible variant
+         * (other alts excluded/hidden) must still get a direct step→hub edge;
+         * inserting into option_ids here used to skip that edge and leave a gap
+         * before the hub disc. */
         if (g.options.size() <= 1) {
             continue;
+        }
+        for (StepNode *s : g.options) {
+            option_ids.insert(s->step_id);
         }
         const GraphRect box(left - kColBoxPad, top - kColBoxPad, (right - left) + 2 * kColBoxPad,
                             (bottom - top) + 2 * kColBoxPad);

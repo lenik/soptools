@@ -10,7 +10,6 @@
 #include "gui/theme.hpp"
 #include "engine/stage_files.hpp"
 
-#include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
@@ -121,12 +120,7 @@ bool append_file(const std::string &path, const std::string &text) {
 }
 
 bool copy_to_clipboard(const std::string &text) {
-    if (!wxTheClipboard->Open()) {
-        return false;
-    }
-    wxTheClipboard->SetData(new wxTextDataObject(wxString::FromUTF8(text)));
-    wxTheClipboard->Close();
-    return true;
+    return copy_text_to_clipboard(wxString::FromUTF8(text));
 }
 
 std::vector<SopAppendRule> parse_append_env(const std::string &raw) {
@@ -286,7 +280,7 @@ private:
         auto *root = new wxBoxSizer(wxVERTICAL);
         auto *header = new wxBoxSizer(wxHORIZONTAL);
         header->Add(new wxStaticBitmap(this, wxID_ANY,
-                                       wxArtProvider::GetBitmap(wxART_INFORMATION, wxART_OTHER, wxSize(32, 32))),
+                                       tabler_icon("info-circle", wxSize(32, 32))),
                     0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 10);
         auto *col = new wxBoxSizer(wxVERTICAL);
         auto *title = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Chat response capture"));

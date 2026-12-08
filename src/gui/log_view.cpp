@@ -5,22 +5,15 @@
  */
 
 #include "gui/log_view.hpp"
+#include "gui/theme.hpp"
 
 #include <wx/sizer.h>
 #include <wx/listctrl.h>
 #include <wx/stattext.h>
 #include <wx/frame.h>
 #include <wx/bmpbuttn.h>
-#include <wx/artprov.h>
 #include <iomanip>
 #include <sstream>
-
-namespace {
-
-wxColour ios_card() { return wxColour(255, 255, 255); }
-wxColour ios_muted() { return wxColour(142, 142, 147); }
-
-} /* namespace */
 
 SopLogView::SopLogView(wxWindow *parent) : wxPanel(parent) {
     SetBackgroundColour(ios_card());
@@ -160,7 +153,7 @@ void SopLogView::Detach() {
     header_row->AddStretchSpacer(1);
     auto *attach_btn =
         new wxBitmapButton(header, wxID_ANY,
-                           wxArtProvider::GetBitmap(wxART_UNDO, wxART_BUTTON, wxSize(16, 16)),
+                           tabler_icon("arrow-back-up", wxSize(16, 16)),
                            wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
     attach_btn->SetBackgroundColour(ios_card());
     attach_btn->SetToolTip(wxString::FromUTF8("Attach to main window"));

@@ -76,6 +76,10 @@ interface with the same workflow engine.
   Explicit SOP directory (overrides *--suite* and LANG branch). WorldMan
   branches: *suite/worldman/{default,zh_CN,ja}/*.
 
+*-b, --batch*::
+  Start the GUI with Batch mode on (quiet Make; Code copies prompt; chat uses
+  */tmp/incoming*). Same as enabling *Batch mode* (Ctrl+B) after start.
+
 *-c, --console*::
   Use console-only mode without a GUI.
 

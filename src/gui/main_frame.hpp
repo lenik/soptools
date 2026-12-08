@@ -23,6 +23,7 @@ class wxSplitterEvent;
 #include <wx/toolbar.h>
 
 #include <memory>
+#include <set>
 #include <string>
 
 class MainFrame : public wxFrame {
@@ -40,7 +41,8 @@ private:
     wxFrame *graph_detached_frame_ = nullptr;
     wxBitmapButton *graph_detach_btn_ = nullptr;
     wxBitmapButton *log_detach_btn_ = nullptr;
-    int graph_split_sash_ = 220;
+    /* 0 = not chosen yet → first layout uses 1:1 (half client height). */
+    int graph_split_sash_ = 0;
     bool ignore_graph_sash_event_ = false; /* skip remembering programmatic sash sets */
     int log_split_sash_ = -280; /* negative = width from right when first shown */
     wxGauge *progress_gauge_ = nullptr;
@@ -77,8 +79,13 @@ private:
     bool agent_busy_ = false;
     std::string agent_step_id_;
     bool batch_mode_ = false;
-    /* One-shot quiet Make from global hotkey (even if menu Batch mode is off). */
-    bool force_batch_once_ = false;
+    /* Clipboard gets step display title instead of full prompt body. */
+    bool copy_title_only_ = false;
+    /* Chat/paste steps that advanced after clipboard copy; claim incoming later. */
+    std::set<std::string> batch_pending_paste_ids_;
+    /* Dedupe batch toasts when auto-run pauses on the same step. */
+    SopAutoRunState last_auto_run_state_ = SopAutoRunState::Idle;
+    std::string last_auto_run_toast_sid_;
     SopGlobalHotkeys global_hotkeys_;
 
     void CreateMenu();
@@ -97,9 +104,20 @@ private:
     void SetAgentBusy(bool busy);
     bool QuietBatchActive() const;
     void NotifyUser(const wxString &title, const wxString &message);
+    /* Batch toast: title = step id + display title; body = "Action: what happened". */
+    void NotifyBatchStep(const SopStep *step, const wxString &action, const wxString &happened);
     bool ResolveStepInteractions(const SopStep &step, std::string *resolved_body);
-    bool RunAgentFlow(const SopStep &step);
-    bool RunAgentFlowBatch(const SopStep &step, const std::string &prompt);
+    /* Work helpers return status text; GUI (DoMake/…) builds toasts. */
+    struct GuiNote {
+        bool ok = false;
+        wxString message;
+    };
+    GuiNote RunAgentFlow(const SopStep &step);
+    GuiNote RunAgentFlowBatch(const SopStep &step, const std::string &prompt);
+    /* Claim stagedir/Save-As/incoming for a paste step. ok+msg = done; !ok+empty = skip. */
+    GuiNote TryFinishBatchPasteStep(const SopStep &step);
+    /* On next Make: finish pending pastes if input exists; otherwise skip. */
+    void FlushPendingBatchPastes();
     bool CopyStepPrompt(const SopStep &step, wxString *err = nullptr);
     /* If current step is an incomplete chat .get, run agent. */
     bool MaybeOpenChatAgentForCurrent();
@@ -108,6 +126,11 @@ private:
     void DoCopy();
     void DoBack(bool from_hotkey);
     void DoMake(bool from_hotkey);
+    void NotifyMakeAdvanced(bool from_hotkey);
+    /* Batch: toast when auto-run pauses / finishes (engine only logs). */
+    void NotifyAutoRunGuiState();
+    /* Drop graph-click preview, select + scroll the run location into view. */
+    void FollowCurrentStep(bool force_scroll);
     void RefreshProgressBar();
     void PreviewStep(const std::string &step_id);
     void PreviewJoin(const SopGraphJoin &join);
@@ -134,11 +157,13 @@ private:
     void RefreshAll();
     void StartStageWatcher();
     void OnStageDirChanged();
-    /* Claim expected stage files; prompt if leftovers remain. false = block advance. */
-    bool DrainStageOrPromptExtras(const SopStep *step);
+    /* Claim expected stage files; prompt if leftovers remain. false = block advance.
+     * Fills *note for the GUI toast layer (no notify here). */
+    bool DrainStageOrPromptExtras(const SopStep *step, wxString *note = nullptr);
     void OnBack(wxCommandEvent &);
     void OnMake(wxCommandEvent &);
     void OnBatchMode(wxCommandEvent &);
+    void OnCopyTitleOnly(wxCommandEvent &);
     void OnHotkeyBack(wxCommandEvent &);
     void OnHotkeyMake(wxCommandEvent &);
     void OnExecute(wxCommandEvent &);
@@ -151,6 +176,8 @@ private:
     void OnToggleLog(wxCommandEvent &);
     void OnToggleDesignMode(wxCommandEvent &);
     void OnRevealHidden(wxCommandEvent &);
+    void OnShowExcluded(wxCommandEvent &);
+    void OnShowIgnored(wxCommandEvent &);
     void OnGraphSashChanging(wxSplitterEvent &evt);
     void OnGraphSashChanged(wxSplitterEvent &evt);
     void OnEngineUpdate();
@@ -160,6 +187,7 @@ private:
     void OnRevertProject(wxCommandEvent &);
     void OnLoadSop(wxCommandEvent &);
     void OnHelpShortcuts(wxCommandEvent &);
+    void OnHelpLegends(wxCommandEvent &);
     void OnHelpLicense(wxCommandEvent &);
     void OnHelpAbout(wxCommandEvent &);
     void OnLanguagePack(wxCommandEvent &);
