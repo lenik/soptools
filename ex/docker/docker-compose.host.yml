@@ -1,4 +1,0 @@
-# Host: listen on host ports directly (no publish remap).
-services:
-  demo:
-    network_mode: host
