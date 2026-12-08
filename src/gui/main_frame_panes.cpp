@@ -426,20 +426,31 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
     const SopStep *step = engine_->step_at(engine_->current_index());
     if (step && step->is_paste_get()) {
         const std::string sid = engine_->current_step_id();
+        const bool was_complete = engine_->is_complete(sid);
         append_log(2, "make: paste/chat path complete=" +
-                          std::string(engine_->is_complete(sid) ? "yes" : "no"));
-        if (!engine_->is_complete(sid)) {
+                          std::string(was_complete ? "yes" : "no"));
+        /* Batch: always (re)copy even when already complete — otherwise a later
+         * Make advanced with a stale/empty clipboard. Non-batch: dialog only if
+         * incomplete. */
+        if (!was_complete || QuietBatchActive()) {
             const GuiNote note = RunAgentFlow(*step);
             toast(step, note.message.empty()
                             ? (note.ok ? wxString()
                                        : wxString::FromUTF8("chat/paste step did not complete."))
                             : note.message);
             RefreshAll();
-            if (!note.ok || !engine_->is_complete(sid)) {
-                append_log(1, note.ok ? "make: paste still incomplete"
-                                      : "make: paste agent flow failed/cancelled");
+            if (!note.ok) {
+                append_log(1, "make: paste agent flow failed/cancelled");
                 return;
             }
+            if (!engine_->is_complete(sid)) {
+                append_log(1, "make: paste still incomplete");
+                return;
+            }
+        }
+        if (was_complete) {
+            append_log(1, "make: re-copied clipboard for completed " + sid + " (stay)");
+            return;
         }
         if (!drain_or_toast(step)) {
             RefreshAll();
@@ -458,20 +469,28 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
 
     if (step && step->is_code()) {
         const std::string sid = engine_->current_step_id();
+        const bool was_complete = engine_->is_complete(sid);
         append_log(2, "make: code path complete=" +
-                          std::string(engine_->is_complete(sid) ? "yes" : "no"));
-        if (!engine_->is_complete(sid)) {
+                          std::string(was_complete ? "yes" : "no"));
+        if (!was_complete || QuietBatchActive()) {
             const GuiNote note = RunAgentFlow(*step);
             toast(step, note.message.empty()
                             ? (note.ok ? wxString()
                                        : wxString::FromUTF8("code step did not complete."))
                             : note.message);
             RefreshAll();
-            if (!note.ok || !engine_->is_complete(sid)) {
-                append_log(1, note.ok ? "make: code still incomplete"
-                                      : "make: code agent flow failed/cancelled");
+            if (!note.ok) {
+                append_log(1, "make: code agent flow failed/cancelled");
                 return;
             }
+            if (!engine_->is_complete(sid)) {
+                append_log(1, "make: code still incomplete");
+                return;
+            }
+        }
+        if (was_complete) {
+            append_log(1, "make: re-copied clipboard for completed " + sid + " (stay)");
+            return;
         }
         if (!drain_or_toast(step)) {
             RefreshAll();

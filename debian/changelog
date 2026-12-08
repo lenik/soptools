@@ -9,6 +9,9 @@ soptools (1.3.1) unstable; urgency=medium
   * sopwin clipboard: pure Xlib ICCCM owner (no xclip). Serve MIME +
     UTF8_STRING; never wx SetData after own (GTK stole CLIPBOARD and broke
     unfocused global-Make → Pluma paste).
+  * sopwin Batch Make: re-copy chat/code clipboard even when the step is
+    already complete (stay on step); two sopwin instances fight for
+    Win+Shift+F8 — only run one.
   * sopwin F1 shortcuts: two-column icon+badge list (nm-connection-screen style).
   * sopwin status bar: sticky messages hold ~12s across RefreshAll; Ctrl+B
     shows “Enabled/Disabled Batch mode — …”; Ctrl+T names Copy title only.

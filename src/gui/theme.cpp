@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 wxColour ios_bg() { return wxColour(242, 242, 247); }
@@ -148,7 +149,13 @@ bool copy_text_to_clipboard(const wxString &text) {
 
     /* Pure Xlib CLIPBOARD/PRIMARY owner. Do not use wxTheClipboard — GTK
      * SetData steals ownership and then fails paste while sopwin is unfocused. */
-    return x_clipboard_set_utf8(utf8);
+    const bool ok = x_clipboard_set_utf8(utf8);
+    if (ok) {
+        std::fprintf(stderr, "sopwin: clipboard owned (%zu bytes)\n", utf8.size());
+    } else {
+        std::fprintf(stderr, "sopwin: clipboard own FAILED (%zu bytes)\n", utf8.size());
+    }
+    return ok;
 }
 
 wxString status_bar_text(const SopStep *step, SopEngine *engine) {
