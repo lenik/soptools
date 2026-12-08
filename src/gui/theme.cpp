@@ -7,8 +7,6 @@
 #include "gui/theme.hpp"
 #include "gui/x_clipboard.hpp"
 
-#include <wx/clipbrd.h>
-#include <wx/dataobj.h>
 #include <wx/filename.h>
 #include <wx/image.h>
 #include <wx/panel.h>
@@ -148,21 +146,9 @@ bool copy_text_to_clipboard(const wxString &text) {
         return false;
     }
 
-    /* Xlib CLIPBOARD/PRIMARY owner only. Do NOT call wxTheClipboard afterward —
-     * GTK SetData/Flush steals ownership and then will not serve paste while
-     * sopwin is unfocused (breaks global Make → Pluma/Ctrl+V). */
-    if (x_clipboard_set_utf8(utf8)) {
-        return true;
-    }
-    /* Last resort when Xlib owner setup fails (rare). */
-    if (!wxTheClipboard->Open()) {
-        return false;
-    }
-    wxTheClipboard->Clear();
-    const bool ok = wxTheClipboard->SetData(new wxTextDataObject(text));
-    wxTheClipboard->Flush();
-    wxTheClipboard->Close();
-    return ok;
+    /* Pure Xlib CLIPBOARD/PRIMARY owner. Do not use wxTheClipboard — GTK
+     * SetData steals ownership and then fails paste while sopwin is unfocused. */
+    return x_clipboard_set_utf8(utf8);
 }
 
 wxString status_bar_text(const SopStep *step, SopEngine *engine) {

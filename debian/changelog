@@ -6,10 +6,9 @@ soptools (1.3.1) unstable; urgency=medium
     default: ignored hidden, excluded shown; -D illegal values exit immediately.
   * sopwin: prefer SOURCE_ROOT suite over /usr/share (stale zh_CN + schema.json
     was rejecting -D docs-source and failing “Failed to load SOP”).
-  * sopwin X11 clipboard: serve text/plain(+charset=utf-8) + UTF8_STRING;
-    InputOnly owner; no mutex across XLockDisplay; claim PRIMARY. Never call
-    wx SetData after a successful Xlib own (GTK stole CLIPBOARD and broke
-    unfocused paste — global Make → Pluma).
+  * sopwin clipboard: pure Xlib ICCCM owner (no xclip). Serve MIME +
+    UTF8_STRING; never wx SetData after own (GTK stole CLIPBOARD and broke
+    unfocused global-Make → Pluma paste).
   * sopwin F1 shortcuts: two-column icon+badge list (nm-connection-screen style).
   * sopwin status bar: sticky messages hold ~12s across RefreshAll; Ctrl+B
     shows “Enabled/Disabled Batch mode — …”; Ctrl+T names Copy title only.

@@ -19,7 +19,7 @@
 namespace {
 
 struct XClipboardHolder {
-    std::mutex mu; /* protects data_ + start/stop; X calls use XLockDisplay */
+    std::mutex mu; /* data_ + lifecycle only; never hold across XLockDisplay */
     Display *dpy = nullptr;
     Window win = 0;
     Atom clipboard = None;
@@ -52,7 +52,7 @@ struct XClipboardHolder {
         }
     }
 
-    bool ensure_unlocked() {
+    bool ensure() {
         if (dpy && win) {
             return true;
         }
@@ -61,18 +61,15 @@ struct XClipboardHolder {
         if (!dpy) {
             return false;
         }
-        const int screen = DefaultScreen(dpy);
-        /* Unmapped InputOnly owner — no mapped chrome, no focus steal (xclip-style). */
-        XSetWindowAttributes attrs;
-        std::memset(&attrs, 0, sizeof(attrs));
-        attrs.override_redirect = True;
-        win = XCreateWindow(dpy, RootWindow(dpy, screen), -100, -100, 1, 1, 0, 0, InputOnly,
-                            CopyFromParent, CWOverrideRedirect, &attrs);
+        /* Mapped InputOutput 1×1 off-screen — same class xclip uses; GTK is
+         * happier than with an InputOnly owner. */
+        win = XCreateSimpleWindow(dpy, DefaultRootWindow(dpy), -100, -100, 1, 1, 0, 0, 0);
         if (!win) {
             XCloseDisplay(dpy);
             dpy = nullptr;
             return false;
         }
+        XSelectInput(dpy, win, StructureNotifyMask | PropertyChangeMask);
         clipboard = XInternAtom(dpy, "CLIPBOARD", False);
         targets = XInternAtom(dpy, "TARGETS", False);
         utf8 = XInternAtom(dpy, "UTF8_STRING", False);
@@ -85,9 +82,8 @@ struct XClipboardHolder {
         return true;
     }
 
-    bool is_text_target(Atom target, Atom utf8_atom, Atom text_atom, Atom plain, Atom plain_utf8) const {
-        return target == utf8_atom || target == XA_STRING || target == text_atom || target == plain ||
-               target == plain_utf8;
+    bool is_text(Atom t, Atom u, Atom tx, Atom p, Atom pu) const {
+        return t == u || t == XA_STRING || t == tx || t == p || t == pu;
     }
 
     void handle_request(const XSelectionRequestEvent &req) {
@@ -103,25 +99,21 @@ struct XClipboardHolder {
 
         std::string payload;
         Display *local = nullptr;
-        Atom targets_atom = None;
-        Atom utf8_atom = None;
-        Atom text_atom = None;
-        Atom plain_atom = None;
-        Atom plain_utf8_atom = None;
-        Atom clip_atom = None;
+        Atom clip_a = None, targets_a = None, utf8_a = None, text_a = None, plain_a = None,
+             plain_u = None;
         {
             std::lock_guard<std::mutex> lock(mu);
             local = dpy;
             if (!local) {
                 return;
             }
-            clip_atom = clipboard;
-            targets_atom = targets;
-            utf8_atom = utf8;
-            text_atom = text;
-            plain_atom = text_plain;
-            plain_utf8_atom = text_plain_utf8;
-            if (req.selection != clip_atom && req.selection != XA_PRIMARY) {
+            clip_a = clipboard;
+            targets_a = targets;
+            utf8_a = utf8;
+            text_a = text;
+            plain_a = text_plain;
+            plain_u = text_plain_utf8;
+            if (req.selection != clip_a && req.selection != XA_PRIMARY) {
                 XLockDisplay(local);
                 XSendEvent(local, req.requestor, False, 0, &notify);
                 XFlush(local);
@@ -131,29 +123,23 @@ struct XClipboardHolder {
             payload = data_;
         }
 
-        /* ICCCM: property None means use the target atom as the property name. */
         const Atom prop = (req.property != None) ? req.property : req.target;
-
         XLockDisplay(local);
-        if (req.target == targets_atom) {
-            /* format=32 data must be longs (Xlib LP64). Include MIME + UTF8_STRING
-             * so GTK can pick text/plain;charset=utf-8 then fall back to UTF8_STRING. */
-            const long list[] = {static_cast<long>(targets_atom), static_cast<long>(utf8_atom),
-                                 static_cast<long>(plain_utf8_atom), static_cast<long>(plain_atom),
-                                 static_cast<long>(XA_STRING), static_cast<long>(text_atom)};
+        if (req.target == targets_a) {
+            /* Xlib format=32 expects an array of longs on LP64. */
+            const long list[] = {static_cast<long>(targets_a), static_cast<long>(utf8_a),
+                                 static_cast<long>(plain_u),   static_cast<long>(plain_a),
+                                 static_cast<long>(XA_STRING), static_cast<long>(text_a)};
             XChangeProperty(local, req.requestor, prop, XA_ATOM, 32, PropModeReplace,
                             reinterpret_cast<const unsigned char *>(list),
                             static_cast<int>(sizeof(list) / sizeof(list[0])));
             notify.xselection.property = prop;
-        } else if (is_text_target(req.target, utf8_atom, text_atom, plain_atom, plain_utf8_atom)) {
-            /* Property type must match the requested target for MIME atoms. */
+        } else if (is_text(req.target, utf8_a, text_a, plain_a, plain_u)) {
             const Atom type = (req.target == XA_STRING) ? XA_STRING : req.target;
             XChangeProperty(local, req.requestor, prop, type, 8, PropModeReplace,
                             reinterpret_cast<const unsigned char *>(payload.data()),
                             static_cast<int>(payload.size()));
             notify.xselection.property = prop;
-        } else {
-            notify.xselection.property = None;
         }
         XSendEvent(local, req.requestor, False, 0, &notify);
         XFlush(local);
@@ -181,34 +167,30 @@ struct XClipboardHolder {
                 XLockDisplay(local);
             }
             XUnlockDisplay(local);
-            usleep(5000);
+            usleep(2000);
         }
     }
 
     bool set_utf8(const std::string &utf8_text) {
-        /* Do not hold mu across XLockDisplay — the serve thread takes X then mu
-         * in handle_request; that order deadlocked global Make clipboard copies. */
         Display *local = nullptr;
-        Window local_win = 0;
-        Atom clip_atom = None;
+        Window w = 0;
+        Atom clip_a = None;
         {
             std::lock_guard<std::mutex> lock(mu);
-            if (!ensure_unlocked()) {
+            if (!ensure()) {
                 return false;
             }
             data_ = utf8_text;
             local = dpy;
-            local_win = win;
-            clip_atom = clipboard;
+            w = win;
+            clip_a = clipboard;
         }
         XLockDisplay(local);
-        XSetSelectionOwner(local, clip_atom, local_win, CurrentTime);
-        XSetSelectionOwner(local, XA_PRIMARY, local_win, CurrentTime);
+        XSetSelectionOwner(local, clip_a, w, CurrentTime);
+        XSetSelectionOwner(local, XA_PRIMARY, w, CurrentTime);
         XFlush(local);
-        const bool owned = XGetSelectionOwner(local, clip_atom) == local_win;
+        const bool owned = XGetSelectionOwner(local, clip_a) == w;
         XUnlockDisplay(local);
-        /* Give the serve thread a beat before the first paste request. */
-        usleep(2000);
         return owned;
     }
 };
