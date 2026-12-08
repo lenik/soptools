@@ -3,5 +3,9 @@
 %:
 	dh $@ --buildsystem=meson --builddirectory=debian/build
 
+# Current gcc emits DWARF5 (.debug_addr); stock dwz aborts on sopwin.
+override_dh_dwz:
+	# Skip dh_dwz to avoid DWARF 5 .debug_addr crash
+
 # Autotools leftovers must not run after Meson conversion.
 override_dh_autoreconf:
