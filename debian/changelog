@@ -3,6 +3,8 @@ soptools (1.3.1) unstable; urgency=medium
   * sopwin -D/--define NAME[=VALUE]: set suite schema.json bits/enums from CLI
     (overrides sop/status); -t/--title starts with Copy title only (like -b);
     Copy title only appends a trailing newline for paste.
+  * packaging: skip dh_dwz (DWARF5 .debug_addr); WiX Makefile heat-fallback
+    script + skip when mingw stage is empty.
 
   * sopwin -i/--show-ignored, -E/--hide-excluded are plain flags (no optval);
     default: ignored hidden, excluded shown; -D illegal values exit immediately.
