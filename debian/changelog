@@ -1,7 +1,9 @@
 soptools (1.3.1) unstable; urgency=medium
 
   * sopwin -D/--define NAME[=VALUE]: set suite schema.json bits/enums from CLI
-    (overrides sop/status); -t/--title starts with Copy title only (like -b).
+    (overrides sop/status); -t/--title starts with Copy title only (like -b);
+    Copy title only appends a trailing newline for paste.
+
   * sopwin -i/--show-ignored, -E/--hide-excluded are plain flags (no optval);
     default: ignored hidden, excluded shown; -D illegal values exit immediately.
   * sopwin: prefer SOURCE_ROOT suite over /usr/share (stale zh_CN + schema.json
@@ -9,9 +11,10 @@ soptools (1.3.1) unstable; urgency=medium
   * sopwin clipboard: pure Xlib ICCCM owner (no xclip). Serve MIME +
     UTF8_STRING; never wx SetData after own (GTK stole CLIPBOARD and broke
     unfocused global-Make → Pluma paste).
-  * sopwin Batch Make: re-copy chat/code clipboard even when the step is
-    already complete (stay on step); two sopwin instances fight for
-    Win+Shift+F8 — only run one.
+  * sopwin Batch Make: re-copy chat/code clipboard then still advance (the
+    prior “stay on complete” path left Batch stuck on one step).
+  * sopwin global hotkeys: require at least one F7 and one F8 grab (not all
+    lock-state variants); on BadAccess print other sopwin PIDs to kill.
   * sopwin F1 shortcuts: two-column icon+badge list (nm-connection-screen style).
   * sopwin status bar: sticky messages hold ~12s across RefreshAll; Ctrl+B
     shows “Enabled/Disabled Batch mode — …”; Ctrl+T names Copy title only.

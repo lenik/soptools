@@ -38,10 +38,28 @@
 #include <fstream>
 #include <sstream>
 #include <functional>
+#include <string>
 #include <thread>
 #include <algorithm>
 
 #include "gui/command_ids.hpp"
+
+namespace {
+
+/* Copy title only: trailing newline so paste lands the caret on the next line. */
+std::string clipboard_text_for_step(bool title_only, const std::string &title,
+                                    const std::string &body) {
+    if (!title_only) {
+        return body;
+    }
+    std::string out = title;
+    if (out.empty() || out.back() != '\n') {
+        out.push_back('\n');
+    }
+    return out;
+}
+
+}  // namespace
 
 wxRect MainFrame::ContentAreaRect() const {
     int cw = 0;
@@ -471,7 +489,7 @@ MainFrame::GuiNote MainFrame::RunAgentFlowBatch(const SopStep &step, const std::
                           step.role == SopRole::Figm;
     const bool is_code = step.is_code();
     const std::string clip =
-        copy_title_only_ ? step.display_title() : prompt;
+        clipboard_text_for_step(copy_title_only_, step.display_title(), prompt);
     append_log(1, "batch-agent: begin " + step_id +
                       (is_code ? " code" : is_paste ? " paste" : " other") +
                       " prompt_bytes=" + std::to_string(prompt.size()) +
@@ -671,7 +689,8 @@ bool MainFrame::CopyStepPrompt(const SopStep &step, wxString *err) {
         }
         return false;
     }
-    const wxString text = wxString::FromUTF8(copy_title_only_ ? step.display_title() : step.body);
+    const wxString text = wxString::FromUTF8(
+        clipboard_text_for_step(copy_title_only_, step.display_title(), step.body));
     if (!copy_text_to_clipboard(text)) {
         const wxString msg = wxString::FromUTF8("Clipboard copy failed.");
         if (err) {

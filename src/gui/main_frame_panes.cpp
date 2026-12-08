@@ -447,10 +447,9 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
                 append_log(1, "make: paste still incomplete");
                 return;
             }
-        }
-        if (was_complete) {
-            append_log(1, "make: re-copied clipboard for completed " + sid + " (stay)");
-            return;
+            if (was_complete) {
+                append_log(1, "make: re-copied clipboard for completed " + sid);
+            }
         }
         if (!drain_or_toast(step)) {
             RefreshAll();
@@ -487,10 +486,9 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
                 append_log(1, "make: code still incomplete");
                 return;
             }
-        }
-        if (was_complete) {
-            append_log(1, "make: re-copied clipboard for completed " + sid + " (stay)");
-            return;
+            if (was_complete) {
+                append_log(1, "make: re-copied clipboard for completed " + sid);
+            }
         }
         if (!drain_or_toast(step)) {
             RefreshAll();

@@ -8,6 +8,10 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
+#include <dirent.h>
+#include <fstream>
+#include <string>
 #include <thread>
 #include <unistd.h>
 
@@ -32,12 +36,43 @@ int GrabErrorHandler(Display *, XErrorEvent *ev) {
     return 0;
 }
 
+/* Base Super+Shift, plus NumLock / CapsLock variants so the chord still fires. */
 constexpr unsigned kGrabMods[] = {
     Mod4Mask | ShiftMask,
     Mod4Mask | ShiftMask | LockMask,
     Mod4Mask | ShiftMask | Mod2Mask,
     Mod4Mask | ShiftMask | LockMask | Mod2Mask,
 };
+
+std::string other_sopwin_pids() {
+    std::string out;
+    const pid_t self = getpid();
+    DIR *dir = opendir("/proc");
+    if (!dir) {
+        return out;
+    }
+    while (dirent *ent = readdir(dir)) {
+        if (!ent->d_name[0] || ent->d_name[0] < '1' || ent->d_name[0] > '9') {
+            continue;
+        }
+        const pid_t pid = static_cast<pid_t>(std::atoi(ent->d_name));
+        if (pid <= 1 || pid == self) {
+            continue;
+        }
+        std::ifstream in(std::string("/proc/") + ent->d_name + "/cmdline");
+        std::string cmd;
+        std::getline(in, cmd, '\0');
+        if (cmd.find("sopwin") == std::string::npos) {
+            continue;
+        }
+        if (!out.empty()) {
+            out += ' ';
+        }
+        out += ent->d_name;
+    }
+    closedir(dir);
+    return out;
+}
 } /* namespace */
 #endif
 
@@ -114,27 +149,53 @@ bool SopGlobalHotkeys::start(Handler on_back, Handler on_make) {
     impl_->on_back = std::move(on_back);
     impl_->on_make = std::move(on_make);
 
+    /* Drop any leftover grabs on this display connection, then claim. */
+    impl_->ungrab_all();
+
     g_grab_bad_access.store(0);
     int (*prev)(Display *, XErrorEvent *) = XSetErrorHandler(GrabErrorHandler);
+    int f7_ok = 0;
+    int f8_ok = 0;
     for (unsigned mods : kGrabMods) {
+        const int before = g_grab_bad_access.load();
         XGrabKey(impl_->dpy, impl_->key_f7, mods, impl_->root, True, GrabModeAsync, GrabModeAsync);
+        XSync(impl_->dpy, False);
+        if (g_grab_bad_access.load() == before) {
+            f7_ok++;
+        }
+        const int before8 = g_grab_bad_access.load();
         XGrabKey(impl_->dpy, impl_->key_f8, mods, impl_->root, True, GrabModeAsync, GrabModeAsync);
+        XSync(impl_->dpy, False);
+        if (g_grab_bad_access.load() == before8) {
+            f8_ok++;
+        }
     }
-    XSync(impl_->dpy, False);
     XSetErrorHandler(prev);
     const int bad = g_grab_bad_access.load();
     if (bad > 0) {
+        const std::string others = other_sopwin_pids();
         std::fprintf(stderr,
-                     "sopwin: Win+Shift+F7/F8: %d XGrabKey conflict(s) (BadAccess) — "
-                     "another client may own these chords\n",
-                     bad);
+                     "sopwin: Win+Shift+F7/F8: %d XGrabKey conflict(s) (BadAccess)", bad);
+        if (!others.empty()) {
+            std::fprintf(stderr, " — other sopwin PID(s): %s (kill them and retry)",
+                         others.c_str());
+        } else {
+            std::fprintf(stderr, " — another client owns these chords");
+        }
+        std::fprintf(stderr, "\n");
+    }
+
+    /* Need at least one successful grab for each key (any lock-state variant). */
+    if (f7_ok == 0 || f8_ok == 0) {
+        impl_->ungrab_all();
+        XCloseDisplay(impl_->dpy);
+        impl_->dpy = nullptr;
+        return false;
     }
 
     impl_->running = true;
     impl_->worker = std::thread([this]() { impl_->loop(); });
-    /* Succeed if at least some grabs stuck (not every variant BadAccess). */
-    const int total = static_cast<int>(sizeof(kGrabMods) / sizeof(kGrabMods[0]) * 2);
-    return bad < total;
+    return true;
 #else
     (void)on_back;
     (void)on_make;
