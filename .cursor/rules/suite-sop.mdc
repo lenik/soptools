@@ -17,9 +17,9 @@ Each shipped SOP pack under `suite/<name>/` owns its **process** version
 
 ## On every suite process change
 
-When you edit that suite’s process (steps under `default/` / locale branches,
-`RETROFIT*.md`, shared attachments agents follow, suite README process notes,
-…), **in the same commit**:
+When you edit that suite’s process (steps under `default/` / `common/` / locale
+variants, `RETROFIT*.md`, shared attachments agents follow, suite README process
+notes, …), **in the same commit**:
 
 1. **Bump `VERSION`**
    - **patch** — wording, translation sync, typos, checklist-only docs

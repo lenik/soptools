@@ -5,6 +5,23 @@ Shipped projects pin the template they ran in `sop/template-version` (written
 by step `010`). Use this file + [`RETROFIT-zh_CN.md`](./RETROFIT-zh_CN.md) to
 self-iterate when the pack moves ahead.
 
+## 2.10.0 — 2026-12-09
+
+- Move shell step `004` to **`common/`** (always merged into every variant).
+- Prompt markdown supports `${suitedir}` / `${sopdir}` / `${projectdir}`
+  (unknown `${…}` left literal). `007z` (default + simple) points agents at
+  `` `${suitedir}/webdesign` ``.
+- `007z`: role as expert Figma web designer; emphasize polished look plus
+  real text + media (Unsplash recommended).
+- `007z`: before design, decide on demand whether the product is a
+  viewport-locked app-shell SPA; record and stick to that model.
+
+## 2.9.0 — 2026-12-09
+
+- Add **`simple/`** variant: same step graph and gates as `default/`, with
+  short English prompts. Select with `sopwin -lsimple` (or View → Variant →
+  Simple). Themes remain shared from `suite/worldman/themes/`.
+
 ## 2.8.0 — 2026-12-09
 
 - Shell step `004` reorganized into required `precheck()` / `main()` (via

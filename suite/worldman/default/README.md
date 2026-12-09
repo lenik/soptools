@@ -88,7 +88,7 @@ Append-To: sop/TUC.md from TUC*.md (delete)
 - `Parse` — comma-separated formats; currently `multi-parts` splits a multi-part response into `partNN` files under `sop/<seq>/`
 - `Interaction` — `none` (default: save only) or `select` (show rendered response / part picker after save)
 - `Append-To` — `dest from Pattern [(delete)]`; when a dropped/staged attachment matches `Pattern` (e.g. `TUC*.md`), merge it into `dest` on Accept; `(delete)` removes the source file
-- Body markup — `<select title="…">` / `<option>…` (choose one before run); `<optional title="…">…</optional>` (yes/no include before run); `<input title="…">…</input>` (multiline free text before run; inner text is the default); `\response` expands to the nearest prior chat response
+- Body markup — `<select title="…">` / `<option>…` (choose one before run); `<optional title="…">…</optional>` (yes/no include before run); `<input title="…">…</input>` (multiline free text before run; inner text is the default); `\response` expands to the nearest prior chat response; `${suitedir}` / `${sopdir}` / `${projectdir}` expand on clipboard/agent (unknown `${…}` stays literal)
 - YAML / shell `# parent:` — short ids (`001a`, `004a`) listing graph parents; default = all variants of the previous seq. A step listing **multiple** parents is rewritten to a shared **join hub** (`hub1`…; same parent set → reuse). Only hubs keep multi-parent; steps keep a single parent. Hub parents are laid out **vertically**; the hub fans out to each child.
 
 - `Discard` — ignored by sopwin (editor modelines, notes, …). Put modelines at the

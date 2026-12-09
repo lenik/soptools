@@ -1,4 +1,4 @@
-# Checkpoints (wm — short pack)
+# Checkpoints (worldman/simple)
 
 Same step ids / gates as worldman. Prefer small `[sopNNN]` commits as work evolves.
 

@@ -1,6 +1,7 @@
 # SOP suites
 
-Shipped SOP packs live under `suite/<name>/<branch>/`.
+Shipped SOP packs live under `suite/<name>/<variant>/` (plus optional
+`common/`).
 
 Each suite root carries:
 
@@ -8,7 +9,8 @@ Each suite root carries:
 suite/<name>/
     VERSION          # process semver: major.minor.patch (e.g. 1.3.0)
     CHANGELOG.md     # process history for retrofit / self-iteration
-    default/ …       # language branches
+    common/          # optional; always merged into the active variant
+    default/ …       # variants (locale or e.g. simple)
 ```
 
 ### Suite `VERSION` + `CHANGELOG.md` policy
@@ -33,17 +35,12 @@ Suite icons (Tabler outline SVGs) live in `assets/icons/suite/<name>.svg`;
 the Meson build rasterizes 32×32 PNGs into the build dir / install prefix
 (`…/soptools/icons/suite/`).
 
-## wm
-
-Short-prompt pack with the **same step graph and gates** as worldman
-(`Require-*`, parents/hubs, chat↔code selects). Use when agents need the
-checklist only: `sopwin -s wm …`. Themes symlink to `worldman/themes`.
-
 ## worldman
 
 Guided construction of a **WorldMan** module (web + backend + optional mobile)
 from Figma Make **or** Codex (`001a` / `004` / `007z`; `010` variants).
-Full prose prompts (prefer **wm** when the long rationale is unnecessary).
+Full prose in `default/`; short English checklist in `simple/`
+(`sopwin -lsimple …`).
 
 ```text
 suite/worldman/
@@ -51,20 +48,23 @@ suite/worldman/
     CHANGELOG.md      # process history
     RETROFIT-zh_CN.md # checklist for already-shipped projects (hand-out)
     RETROFIT.md       # pointer / EN stub
-    default/          # English prompts and scripts
+    common/           # always loaded (variant may override same step id)
+    default/          # English prompts and scripts (full prose)
+    simple/           # English short prompts (same graph/gates)
     zh_CN/            # Simplified Chinese
     themes/           # catalog/ + minor|vibe|country/*.mjs → $PROJECT/sop/themes/ in 005
+    webdesign/        # shared design notes (${suitedir}/webdesign in prompts)
 ```
 
 Already-built apps: use [`worldman/RETROFIT-zh_CN.md`](./worldman/RETROFIT-zh_CN.md)
 as the distribution checklist (do not require a full SOP replay).
 
-Rough coverage (same step ids across branches):
+Rough coverage (same step ids across variants):
 
 | Seq | Role | Purpose |
 |-----|------|---------|
 | 001 | figm | Figma Make: Web creation prompt (`figm` copy/paste); exclude on Codex path |
-| 004 | shell | **Shared** `ensure_layout`: monorepo + scoop / themes; `[sop004]`; `parent: 001a` |
+| 004 | shell | **common/** `ensure_layout`: monorepo + scoop / themes; `[sop004]`; `parent: 001a` |
 | 007 | code | Codex-only: create front-end under `web/` (prompt + standards + Tailwind); `parent: 004a` |
 | 010 | code | **Select:** `a` refactor Figma **or** `z` organize Codex web; `parent: 004a, 007z` (join hub) |
 | 011 | code | Optional theming (`extend: previous` → `011a`/`011z` into matching `010`) |
@@ -78,10 +78,12 @@ Rough coverage (same step ids across branches):
 | 140 | codex | Run/fix e2e + residual DB cleanup |
 | 150 | codex | Final coverage audit (inventory + seed + e2e) |
 
-Branch selection: `sopwin` picks `default` / `zh_CN` / `ja` from `LANG` (or
-`LC_ALL` / `LC_MESSAGES`). Override with `-S/--sop-dir`, or choose suite with
-`-s/--suite` (default `worldman`). GUI **View → Language** switches branches
-within the current suite.
+Variant selection: `-l/--variant` picks a subdirectory under the suite
+(`simple`, `zh_CN`, …). When omitted, `sopwin` auto-picks the locale variant
+(`default` / `zh_CN` / `ja`) from `LANG` / `LC_ALL` / `LC_MESSAGES`. Override
+with `-S/--sop-dir`, or choose suite with `-s/--suite` (default `worldman`).
+GUI **Config → Variant** switches variants within the current suite.
+`-o/--origin` sets the start point; **Win+Shift+Home** resets to it.
 
 ## vrischika
 

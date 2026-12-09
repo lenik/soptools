@@ -1,24 +1,26 @@
 #!/bin/bash
 # parent: 001a
-# 确保 WorldMan 单体仓库布局（Figma Make 与 Codex 路径共用）。
+# Ensure the WorldMan monorepo layout (shared by Figma Make and Codex paths).
 #
-# 收纳契约：把其余顶层应用内容挪进 web/，保留 WorldMan 根目录
-# （sop/docs/prisma/backend/web-e2e/mobile/…/docker/…）。
+# Scoop contract: move remaining top-level app content into web/, keeping
+# WorldMan root dirs (sop/docs/prisma/backend/web-e2e/mobile/…/docker/…).
 #
-# Figma Make：另归档导出脚手架，并把 .git 改名为 <origin-basename>.git
-# （.gitignore 忽略 *.git），防止代理 reset 回原始导出，同时保留可恢复的历史。
-# Codex：在项目根创建前端之后，本步把该应用收进 web/ 并播种 sop/themes/；
-# 若布局已在，主要重播主题并确保 git（不伪造 Figma 归档）。
-# 以项目根为 cwd 运行（sopwin 会设置 SOP_PROJECT_DIR 与 PATH）。
+# Figma Make: also archive export scaffolding, and retire .git by renaming it
+# to <origin-basename>.git (gitignore *.git) so agents cannot reset to the
+# raw export without destroying history.
+# Codex: after a root-level front-end create, this scoops that app into web/
+# and seeds sop/themes/; if the layout already exists, mainly re-seed themes
+# and ensure git (no fabricated Figma archive).
+# Run with cwd = project root (sopwin sets SOP_PROJECT_DIR and PATH).
 
 . sop-script
 
 set -euo pipefail
 
-# 执行条件（构图时用此决定初始 exclude）：
-#   0 = 可运行；非 0 = 不运行 / 排除。
-# 顺序：有 .figma 则允许；已有 sop/ 则排除；非前端则排除；
-# 否则允许（例如 Codex 在根目录创建的应用，待收进 web/）。
+# Condition to exec (graph build uses this for initial exclude):
+#   0 = ok to run; nonzero = don't run / exclude.
+# Order: allow .figma; exclude if sop/ already present; exclude if not FE;
+# otherwise allow (e.g. Codex root app to scoop into web/).
 precheck() {
     if [ -d .figma ]; then
         sop_log 1 "Figma export detected (.figma/); allowing layout."
@@ -36,10 +38,10 @@ precheck() {
     return 0
 }
 
-# 从 WorldMan suite 附件播种项目的 sop/themes/。
-# 附件位于 suite/worldman/themes/（与各语言分支同级）。
-# 拷贝是项目 fork（色板 + scripts/generate-theme-css.mjs），可随产品演进；
-# 011 从中生成应用 CSS。
+# Seed project sop/themes/ from the WorldMan suite attachment.
+# Attachment lives at suite/worldman/themes/ (sibling of common/ + variants).
+# The copy is a project fork (palettes + scripts/generate-theme-css.mjs) that
+# may evolve with the product; 011 generates app CSS from it.
 seed_sop_themes() {
     local src=""
     if [ -n "${SOP_DIR:-}" ]; then
@@ -58,9 +60,11 @@ seed_sop_themes() {
     sop_log 1 "Seeded project sop/themes/ fork (palettes + generate script) from suite attachment."
 }
 
-# 保留轻量 Figma / 代理脚手架供清单提示。
-# 规范 Figma 原件放在产品树外对照；退役 .git（改名而非删除）防止代理
-# reset 回原始导出，同时对象库可恢复。产品树根不应保留这些脚手架路径。
+# Preserve lightweight Figma / agent scaffolding for inventory hints.
+# The canonical Figma original lives outside this product tree for parallel
+# reference; retiring .git (rename, not delete) prevents agents from resetting
+# to the raw export while keeping the prior object store recoverable.
+# Product tree should not keep these scaffolding paths at the root.
 archive_figma_scaffolding() {
     local dest="sop/figma-archive"
     local moved=0
@@ -68,7 +72,7 @@ archive_figma_scaffolding() {
     for path in .figma src/imports AGENT.md CLAUDE.md; do
         if [ -e "$path" ]; then
             mkdir -p "$dest/$(dirname "$path")"
-            # 在新导出树上重跑时替换先前归档副本。
+            # Replace prior archive copy if re-run on a fresh export tree.
             rm -rf "$dest/$path"
             mv "$path" "$dest/$path"
             moved=1
@@ -95,7 +99,7 @@ archive_figma_scaffolding() {
     fi
 }
 
-# origin remote URL 的 basename（去 .git）；否则用 cwd 名。
+# Basename of origin remote URL (strip .git); fall back to cwd name.
 origin_repo_basename() {
     local url base
     url=$(git remote get-url origin 2>/dev/null || true)
@@ -107,7 +111,7 @@ origin_repo_basename() {
     if [ -z "${base:-}" ]; then
         base=$(basename "$(pwd)")
     fi
-    # 文件系统安全令牌。
+    # Keep a filesystem-safe token.
     base=$(printf '%s' "$base" | tr -c 'A-Za-z0-9._-' '_')
     if [ -z "$base" ] || [ "$base" = "." ] || [ "$base" = ".." ]; then
         base=origin
@@ -115,8 +119,8 @@ origin_repo_basename() {
     printf '%s\n' "$base"
 }
 
-# 将 .git 改名为 <origin-basename>.git，而非删除（危险）。
-# 对象库可恢复；产品历史由 git init 开始。
+# Rename .git → <origin-basename>.git instead of deleting (dangerous).
+# Leaves the object store recoverable; product history starts via git init.
 retire_prior_git() {
     if [ ! -d .git ]; then
         sop_log 2 "No .git directory to retire."
@@ -132,7 +136,7 @@ retire_prior_git() {
     sop_log 1 "Retired prior git dir → ${dest} (not deleted)."
 }
 
-# 确保根 .gitignore 忽略退役的 *.git 目录。
+# Ensure root .gitignore ignores retired *.git directories.
 ensure_gitignore_star_git() {
     local gi=.gitignore
     if [ -f "$gi" ] && grep -Eq '^[[:space:]]*\*\.git[[:space:]]*$' "$gi"; then
@@ -167,8 +171,8 @@ ensure_git_init_commit() {
 main() {
     set_progress 5%
 
-    # 若先前运行已产出 WorldMan 布局则跳过。重跑会把
-    # backend/prisma/sop/… 挪进 web/，毁掉整棵树。
+    # Skip if a prior run already produced the WorldMan layout. Re-running would
+    # move backend/prisma/sop/… into web/ and destroy the tree.
     if [ -d web ] && [ -d backend ] && [ -d prisma ] && [ -d sop ] && [ -d docs ] && {
            [ -f web/package.json ] || [ -d web/src ] ||
                [ -f web/vite.config.ts ] || [ -f web/vite.config.js ] ||
@@ -194,17 +198,19 @@ EOF
     archive_figma_scaffolding
     set_progress 15%
 
-    # 用改名退役既有 .git（绝不 rm -rf）。产品历史从下方 git init 的
-    # WorldMan 布局提交开始；代理无法通过当前仓库 reset 回原始导出。
-    # Figma 原件也可放在本树之外对照。sop/figma-archive/ 仅为轻量元数据。
+    # Retire prior .git by rename (never rm -rf). Product history starts at the
+    # WorldMan layout commit via git init below; agents cannot reset to the raw
+    # export through the active repo. The Figma original may also live outside
+    # this tree for parallel reference. Scaffolding under sop/figma-archive/ is
+    # only lightweight export metadata.
     retire_prior_git
     set_progress 20%
 
     mkdir -p web
     set_progress 25%
 
-    # 把剩余顶层导出内容挪进 web/。WorldMan 根目录
-    # （sop/ 已持有 figma-archive/）与退役的 *.git 留在仓库根。
+    # Move remaining top-level export content into web/. Keep WorldMan root dirs
+    # (sop/ already holds figma-archive/) and retired *.git dirs at the root.
     shopt -s dotglob nullglob
     keep_at_root='|web|sop|docs|prisma|backend|web-e2e|mobile|mobile-e2e|docker|i-local|i-medium|'
     for entry in * .[!.]* ..?*; do
@@ -219,12 +225,13 @@ EOF
     done
     set_progress 45%
 
-    # 若导出在 web/ 下带有 .gitignore，提升到仓库根。
+    # Keep a root .gitignore if the export had one under web/.
     [ -f web/.gitignore ] && mv web/.gitignore .
     ensure_gitignore_star_git
     set_progress 55%
 
-    # sop/themes/ 是 suite 主题附件的 fork（色板 + 生成脚本），供步骤 011 主题化使用。
+    # sop/themes/ is a fork of the suite theme attachment (palettes + generate
+    # script) for step 011 theming.
     seed_sop_themes
     set_progress 70%
 
@@ -239,10 +246,10 @@ EOF
 )"
     set_progress 100%
 
-    # 本步之后的预期布局：
+    # Expected layout after this step:
     #   project/{sop,prisma,backend,web,web-e2e,mobile,mobile-e2e,docs,docker,i-local,i-medium,...}
-    # Figma 导出的应用必须只住在 web/ 下。
-    # 此后不要把仓库级文件再挪回 web/。
+    # The Figma-exported application must live only under web/.
+    # Do not move repository-level files back into web/ after this point.
 
     sop_log 1 "Figma export refactored under web/; WorldMan layout ready."
 }
