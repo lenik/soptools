@@ -192,6 +192,10 @@ SopAgentRunResult run_agent_blocking(const std::string &project_dir,
         setenv("ENV_UPDATE", env_update.c_str(), 1);
         setenv("SOP_PROJECT_DIR", project_dir.c_str(), 1);
         setenv("SOP_DIR", sop_dir.c_str(), 1);
+        {
+            const std::string suite_dir = fs::path(sop_dir).lexically_normal().parent_path().string();
+            setenv("SOP_SUITE_DIR", suite_dir.c_str(), 1);
+        }
         setenv("SOP_STEP_ID", sop_step_id(step).c_str(), 1);
         setenv("PROMPT_FILE", prompt_path.c_str(), 1);
         setenv("RESPONSE_FILE", response_path.c_str(), 1);

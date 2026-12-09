@@ -8,6 +8,7 @@
 #include "engine/gpt_response.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -183,6 +184,71 @@ std::string expand_response_token(const std::string &text, const std::string &pr
     while ((p = out.find(token, p)) != std::string::npos) {
         out.replace(p, token.size(), prior_chat_response);
         p += prior_chat_response.size();
+    }
+    return out;
+}
+
+SopExprContext make_expr_context(const std::string &sop_dir, const std::string &project_dir) {
+    SopExprContext ctx;
+    std::error_code ec;
+    if (!sop_dir.empty()) {
+        const fs::path sop = fs::absolute(sop_dir, ec);
+        if (!ec) {
+            ctx.sopdir = sop.lexically_normal().string();
+            ctx.suitedir = sop.parent_path().lexically_normal().string();
+        } else {
+            ctx.sopdir = sop_dir;
+            ctx.suitedir = fs::path(sop_dir).parent_path().string();
+        }
+    }
+    if (!project_dir.empty()) {
+        const fs::path proj = fs::absolute(project_dir, ec);
+        ctx.projectdir = ec ? project_dir : proj.lexically_normal().string();
+    }
+    return ctx;
+}
+
+std::string expand_step_exprs(const std::string &text, const SopExprContext &ctx) {
+    std::string out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size();) {
+        if (text[i] != '$' || i + 1 >= text.size() || text[i + 1] != '{') {
+            out.push_back(text[i]);
+            i++;
+            continue;
+        }
+        const size_t name_start = i + 2;
+        size_t j = name_start;
+        if (j < text.size() &&
+            (std::isalpha(static_cast<unsigned char>(text[j])) || text[j] == '_')) {
+            j++;
+            while (j < text.size() &&
+                   (std::isalnum(static_cast<unsigned char>(text[j])) || text[j] == '_')) {
+                j++;
+            }
+        }
+        if (j >= text.size() || text[j] != '}' || j == name_start) {
+            /* Not a well-formed ${ident} — keep '$' literal and continue. */
+            out.push_back(text[i]);
+            i++;
+            continue;
+        }
+        const std::string name = text.substr(name_start, j - name_start);
+        const std::string *val = nullptr;
+        if (name == "suitedir" || name == "suite_dir") {
+            val = &ctx.suitedir;
+        } else if (name == "sopdir" || name == "sop_dir") {
+            val = &ctx.sopdir;
+        } else if (name == "projectdir" || name == "project_dir") {
+            val = &ctx.projectdir;
+        }
+        if (val && !val->empty()) {
+            out += *val;
+        } else {
+            /* Unknown or empty — leave the original ${…} text. */
+            out.append(text, i, j + 1 - i);
+        }
+        i = j + 1;
     }
     return out;
 }

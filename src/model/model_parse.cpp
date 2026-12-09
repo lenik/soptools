@@ -13,10 +13,13 @@
 #include <climits>
 #include <cstdio>
 #include <dirent.h>
+#include <filesystem>
 #include <fstream>
 #include <regex>
 #include <sstream>
 #include <sys/stat.h>
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -923,15 +926,15 @@ void synthesize_join_hubs(SopDefinition &def) {
     }
 }
 
-SopDefinition load_sop_directory(const std::string &dir) {
-    SopDefinition def;
-    def.sop_dir = dir;
+namespace {
 
+/* Load regular step files from dir into def. overwrite=false skips existing ids
+ * (so common loads first, variant may override). */
+void load_sop_steps_from_dir(SopDefinition &def, const std::string &dir, bool overwrite) {
     DIR *d = opendir(dir.c_str());
     if (!d) {
-        return def;
+        return;
     }
-
     struct dirent *ent;
     while ((ent = readdir(d)) != nullptr) {
         if (ent->d_name[0] == '.') {
@@ -948,11 +951,32 @@ SopDefinition load_sop_directory(const std::string &dir) {
         }
         const std::string id = sop_step_id(*step);
         if (def.steps.count(id) > 0) {
-            continue;
+            if (!overwrite) {
+                continue;
+            }
+            def.steps.erase(id);
         }
         def.steps.emplace(id, *step);
     }
     closedir(d);
+}
+
+} /* namespace */
+
+SopDefinition load_sop_directory(const std::string &dir) {
+    SopDefinition def;
+    def.sop_dir = dir;
+
+    /* suite/<name>/common/ is always merged (variant overrides same step id). */
+    std::error_code ec;
+    const fs::path variant = fs::absolute(dir, ec);
+    if (!ec) {
+        const fs::path common = variant.parent_path() / "common";
+        if (fs::is_directory(common, ec)) {
+            load_sop_steps_from_dir(def, common.string(), false);
+        }
+    }
+    load_sop_steps_from_dir(def, dir, true);
 
     rebuild_branch_groups(def);
     apply_step_extends(def);

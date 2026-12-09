@@ -48,10 +48,12 @@ std::string shell_env_prefix(const std::string &project_dir, const std::string &
                              const std::string &step_id, int loglevel, const std::string &path_value,
                              const std::string &mode, const std::string &fifo_path) {
     std::ostringstream env_prefix;
+    const fs::path suite_dir = fs::path(sop_dir).lexically_normal().parent_path();
     env_prefix << "cd " << shell_single_quote(project_dir)
                << " && PATH=" << shell_single_quote(path_value)
                << " SOP_PROJECT_DIR=" << shell_single_quote(project_dir)
                << " SOP_DIR=" << shell_single_quote(sop_dir)
+               << " SOP_SUITE_DIR=" << shell_single_quote(suite_dir.string())
                << " SOP_STEP_ID=" << shell_single_quote(step_id)
                << " SOP_LOGLEVEL=" << loglevel << " LOGLEVEL=" << loglevel
                << " SOP_SHELL_MODE=" << shell_single_quote(mode) << " ";

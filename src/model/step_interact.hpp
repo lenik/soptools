@@ -42,6 +42,17 @@ bool step_has_input_variables(const SopStep &step);
 /* Expand \response using nearest prior chat step response content. */
 std::string expand_response_token(const std::string &text, const std::string &prior_chat_response);
 
+/* Vars for ${name} in step markdown (clipboard / agent prompt). Unknown names
+ * stay literal (${unknown}). suitedir = suite root (parent of variant dir). */
+struct SopExprContext {
+    std::string suitedir;
+    std::string sopdir;
+    std::string projectdir;
+};
+
+SopExprContext make_expr_context(const std::string &sop_dir, const std::string &project_dir);
+std::string expand_step_exprs(const std::string &text, const SopExprContext &ctx);
+
 /*
  * Replace each <select>…</select> with the chosen option text (already expanded).
  * answers[i] is the selected option index for selects[i].

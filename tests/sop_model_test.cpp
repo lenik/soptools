@@ -50,7 +50,7 @@ int main(void) {
 
     expect_true("humanize create_prd", humanize_name("create_prd") == "Create Prd");
 
-    auto step = parse_sop_file((sop_dir / "004a._shell.ensure_layout.sh").string());
+    auto step = parse_sop_file((sop_dir / ".." / "common" / "004a._shell.ensure_layout.sh").string());
     expect_true("parse shell step", step.has_value());
     if (step) {
         expect_eq_int("seq", step->seq, 4);
@@ -192,7 +192,7 @@ int main(void) {
                     create_web->parents.size() == 1 && create_web->parents[0] == "004a");
         expect_true("007z mentions web/", create_web->body.find("`web/`") != std::string::npos ||
                                               create_web->body.find("web/") != std::string::npos ||
-                                              create_web->body.find("webdesign/") != std::string::npos);
+                                              create_web->body.find("webdesign") != std::string::npos);
         expect_true("007z Tailwind or PRD",
                     create_web->body.find("Tailwind") != std::string::npos ||
                         create_web->body.find("PRD") != std::string::npos);
@@ -212,6 +212,25 @@ int main(void) {
 
     SopDefinition def = load_sop_directory(sop_dir.string());
     expect_true("load sop dir", !def.steps.empty());
+    expect_true("common 004a loaded into variant", def.steps.count("004ashell") == 1);
+    if (def.steps.count("004ashell")) {
+        expect_true("004 filepath under common/",
+                    def.steps.at("004ashell").filepath.find("/common/") != std::string::npos);
+    }
+    {
+        const SopExprContext ctx = make_expr_context(sop_dir.string(), "/tmp/proj");
+        expect_true("suitedir is suite root",
+                    !ctx.suitedir.empty() &&
+                        fs::path(ctx.suitedir).filename() == "worldman");
+        const std::string expanded =
+            expand_step_exprs("see ${suitedir}/webdesign and ${unknown} keep --${name}", ctx);
+        expect_true("suitedir expanded",
+                    expanded.find(ctx.suitedir + "/webdesign") != std::string::npos);
+        expect_true("unknown kept literal", expanded.find("${unknown}") != std::string::npos);
+        expect_true("css ${name} kept", expanded.find("--${name}") != std::string::npos);
+        expect_true("no raw suitedir token left",
+                    expanded.find("${suitedir}") == std::string::npos);
+    }
     expect_true("011 absorbed into 010", def.steps.count("011acode") == 0);
     expect_true("010 remains", def.steps.count("010acode") == 1);
     if (def.steps.count("010acode")) {
@@ -245,6 +264,10 @@ int main(void) {
     }
     expect_true("short id helper", sop_short_id(4, 'a') == "004a");
     expect_eq_str("find by short", find_step_id_by_short(def, "004a"), "004ashell");
+    expect_eq_str("origin 20", resolve_origin_ref(def, "20"), "020achat");
+    expect_eq_str("origin 020", resolve_origin_ref(def, "020"), "020achat");
+    expect_eq_str("origin 020z", resolve_origin_ref(def, "020z"), "020zcode");
+    expect_true("origin unknown empty", resolve_origin_ref(def, "999").empty());
     expect_true("no seq 11 after merge",
                 std::find(def.seq_order.begin(), def.seq_order.end(), 11) == def.seq_order.end());
     expect_true("branch at 020", def.branch_groups[20].step_ids.size() >= 2);

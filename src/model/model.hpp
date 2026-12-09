@@ -162,6 +162,8 @@ struct SopRuntimeOptions {
     bool show_excluded = true;
     /* CLI -D/--define NAME[=VALUE] for suite schema.json bits/enums (after status). */
     std::vector<std::pair<std::string, std::string>> config_defines;
+    /* CLI -o/--origin STEP: start / Home reset point (`020`, `20`, `020a`, …). */
+    std::string origin_ref;
 };
 
 SopRole parse_role_slug(const std::string &slug);
@@ -175,6 +177,8 @@ std::string pad_role_slug(const std::string &slug);
 std::string resolve_step_id_alias(const SopDefinition &def, const std::string &id);
 /* Resolve short id (`001a`) to full step id (`001afigm`) in def, or empty. */
 std::string find_step_id_by_short(const SopDefinition &def, const std::string &short_id);
+/* Resolve origin ref: full id, short `020a`, or seq `020`/`20` → full step id. */
+std::string resolve_origin_ref(const SopDefinition &def, const std::string &ref);
 std::optional<SopStep> parse_sop_file(const std::string &path);
 bool write_sop_file(const SopStep &step, const std::string &dir, std::string *error = nullptr);
 SopDefinition load_sop_directory(const std::string &dir);

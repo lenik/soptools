@@ -42,6 +42,81 @@ std::string find_step_id_by_short(const SopDefinition &def, const std::string &s
     return {};
 }
 
+std::string resolve_origin_ref(const SopDefinition &def, const std::string &ref) {
+    std::string r = ref;
+    while (!r.empty() && std::isspace(static_cast<unsigned char>(r.front()))) {
+        r.erase(r.begin());
+    }
+    while (!r.empty() && std::isspace(static_cast<unsigned char>(r.back()))) {
+        r.pop_back();
+    }
+    if (r.empty()) {
+        return {};
+    }
+    if (def.steps.count(r)) {
+        return r;
+    }
+    {
+        const std::string aliased = resolve_step_id_alias(def, r);
+        if (!aliased.empty() && def.steps.count(aliased)) {
+            return aliased;
+        }
+    }
+    {
+        const std::string by_short = find_step_id_by_short(def, r);
+        if (!by_short.empty()) {
+            return by_short;
+        }
+    }
+    /* Digits only, or digits + trailing letter: 20 / 020 / 020a */
+    size_t i = 0;
+    while (i < r.size() && std::isdigit(static_cast<unsigned char>(r[i]))) {
+        i++;
+    }
+    if (i == 0) {
+        return {};
+    }
+    int seq = 0;
+    try {
+        seq = std::stoi(r.substr(0, i));
+    } catch (...) {
+        return {};
+    }
+    if (seq < 0 || seq > 999) {
+        return {};
+    }
+    char variant = 'a';
+    bool have_variant = false;
+    if (i < r.size()) {
+        const char c = r[i];
+        if (i + 1 == r.size() && std::isalpha(static_cast<unsigned char>(c))) {
+            variant = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            have_variant = true;
+        } else {
+            return {};
+        }
+    }
+    if (have_variant) {
+        return find_step_id_by_short(def, sop_short_id(seq, variant));
+    }
+    /* Seq only: prefer variant a, else lowest letter among steps with that seq. */
+    std::string best;
+    char best_var = 127;
+    for (const auto &kv : def.steps) {
+        if (kv.second.seq != seq) {
+            continue;
+        }
+        if (kv.second.variant == 'a') {
+            return kv.first;
+        }
+        if (kv.second.variant < best_var) {
+            best_var = kv.second.variant;
+            best = kv.first;
+        }
+    }
+    return best;
+}
+
 std::string humanize_name(const std::string &name) {
     std::string out;
     out.reserve(name.size() + 8);
