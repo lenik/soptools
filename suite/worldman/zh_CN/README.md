@@ -46,17 +46,16 @@
 - `figm` — Figma Make 复制/粘贴（扩展名 `.get`）
 - `code` — Codex / 编程代理实现（扩展名 `.md`）
 
-Shell 步骤用 `.sh`（以代码为主，说明写在注释里）。脚本通常以：
-
-```bash
-. sop-script
-```
-
-开头。
-
-`sopwin` 以项目目录为 `cwd` 运行，并导出 `PATH`（含 `<pkgdatadir>/extension/bash`）、`SOP_PROJECT_DIR`、`SOP_DIR`、`SOP_STEP_ID`、`SOP_LOGLEVEL`、`LOGLEVEL`、`SOP_PROGRESS_FIFO`。脚本用 `set_progress 10%`（或 `30.78%`）报告**自身**进度，不是整场 SOP 会话进度；sopwin 从 FIFO 读数并更新该脚本的进度条。Code 提示词步骤仍是 Markdown（`.md`）。发给编程代理的正文用**普通任务语言**
-（在仓库里要建/改什么）——不要假定模型懂 SOP 步骤号、sopwin 或包路径选择；
-那些留在本 README。
+Shell 步骤用 `.sh`（以代码为主，说明写在注释里）。脚本以 `. sop-script`
+开头，定义 `precheck()` / `main()`，并以 `sop_shell_entry "$@"` 结尾。
+`precheck` 返回 `0` 表示可跑、非 0 表示跳过（构图时据此设初始 exclude）。
+`sopwin` 以项目目录为 `cwd` 运行，并导出 `PATH`（含
+`<pkgdatadir>/extension/bash`）、`SOP_PROJECT_DIR`、`SOP_DIR`、`SOP_STEP_ID`、
+`SOP_LOGLEVEL`、`LOGLEVEL`、`SOP_PROGRESS_FIFO`、`SOP_SHELL_MODE`
+（`run` / `precheck`）。脚本用 `set_progress 10%`（或 `30.78%`）报告**自身**
+进度，不是整场 SOP 会话进度。Code 提示词步骤仍是 Markdown（`.md`）。发给
+编程代理的正文用**普通任务语言**（在仓库里要建/改什么）——不要假定模型懂
+SOP 步骤号、sopwin 或包路径选择；那些留在本 README。
 
 Markdown / `.get` 步骤可选用 YAML frontmatter：
 

@@ -198,14 +198,22 @@ Legacy status files under `.config/sopwin/` are still readable.
 
 ## Shell step environment
 
-Shell steps typically start with `. sop-script`. sopwin runs them with:
+Shell steps typically start with `. sop-script`. They must define:
+
+- `precheck()` — condition to exec; return `0` = ok to run, nonzero = don’t
+  run (graph build uses this for the initial exclude state)
+- `main()` — the work to perform
+- end with `sop_shell_entry "$@"`
+
+sopwin runs them with:
 
 - cwd = project directory
 - `PATH` including `<prefix>/share/soptools/extension/bash` (or source
   `extension/bash`)
 - `SOP_PROJECT_DIR`, `SOP_DIR`, `SOP_STEP_ID`, `SOP_LOGLEVEL`, `LOGLEVEL`,
-  `SOP_PROGRESS_FIFO`, `SOP_SAVE_AS`, `SOP_APPEND_TO`, `SOP_PARSE`,
-  `SOP_FILE_LINK`, `SOP_PARENT_DISPLAY`
+  `SOP_PROGRESS_FIFO`, `SOP_SHELL_MODE` (`run` or `precheck`),
+  `SOP_SAVE_AS`, `SOP_APPEND_TO`, `SOP_PARSE`, `SOP_FILE_LINK`,
+  `SOP_PARENT_DISPLAY`
 
 Scripts report **their own** progress with `set_progress 10%` (not overall SOP
 progress). The GUI gauge follows that FIFO.

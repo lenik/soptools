@@ -113,6 +113,8 @@ public:
     /* Returns shell progress percent for step_id, or -1 if unknown/not running. */
     double shell_progress_pct(const std::string &step_id) const;
     std::string shell_progress_label(const std::string &step_id) const;
+    /* Sync: run script precheck(); 0 = ok to run, nonzero = don't run. */
+    int run_shell_precheck(const std::string &step_id);
 
     void mark_complete(const std::string &step_id, bool complete);
     bool is_complete(const std::string &step_id) const;
@@ -153,6 +155,8 @@ private:
     std::string project_path(const std::string &rel) const;
     void maybe_add_dynamic_steps(const std::vector<std::string> &paths);
     void notify_changed() const;
+    /* After Require-* / Select: exclude shells whose precheck() fails. */
+    void apply_shell_prechecks();
 };
 
 #endif /* ENGINE_ENGINE_HPP */

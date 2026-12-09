@@ -83,6 +83,7 @@ void SopEngine::apply_suite_config() {
             }
         }
     }
+    apply_shell_prechecks();
     refresh_step_order();
 }
 

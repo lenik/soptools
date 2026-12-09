@@ -363,18 +363,8 @@ void MainFrame::DoBack(bool from_hotkey) {
     }
 }
 
-void MainFrame::NotifyMakeAdvanced(bool /*from_hotkey*/) {
-    if (!QuietBatchActive()) {
-        return;
-    }
-    const SopStep *cur = engine_->step_at(engine_->current_index());
-    NotifyBatchStep(cur, wxString::FromUTF8("Make"),
-                    wxString::Format(wxString::FromUTF8("advanced to %s."),
-                                     wxString::FromUTF8(engine_->current_step_id())));
-}
-
 void MainFrame::DoMake(bool /*from_hotkey*/) {
-    /* GUI owns toasts: helpers return GuiNote / status; we notify here. */
+    /* GUI owns toasts: helpers return GuiNote / status; we notify execution results. */
     ClearStickyStatus();
     const SopStep *step0 = engine_->step_at(engine_->current_index());
     const std::string sid0 = engine_->current_step_id();
@@ -385,7 +375,7 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
     /* Finish earlier chat/paste claims if /tmp/incoming (etc.) arrived; else skip. */
     FlushPendingBatchPastes();
 
-    auto toast = [this](const SopStep *s, const wxString &happened) {
+    auto toast_status = [this](const SopStep *s, const wxString &happened) {
         if (happened.empty()) {
             return;
         }
@@ -405,21 +395,21 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
     auto after_advance = [this]() {
         FollowCurrentStep(true);
         RefreshAll();
-        NotifyMakeAdvanced(false);
+        /* No "advanced to …" toast — notify the work result instead (Copied / Succeeded). */
         MaybeOpenChatAgentForCurrent();
     };
 
-    auto drain_or_toast = [this, &toast](const SopStep *s) -> bool {
+    auto drain_or_toast = [this, &toast_status](const SopStep *s) -> bool {
         wxString drain_note;
         if (DrainStageOrPromptExtras(s, &drain_note)) {
             if (!drain_note.empty()) {
-                toast(s, drain_note);
+                toast_status(s, drain_note);
             }
             return true;
         }
-        toast(s, drain_note.empty()
-                     ? wxString::FromUTF8("blocked — stagedir still has extras.")
-                     : drain_note);
+        toast_status(s, drain_note.empty()
+                            ? wxString::FromUTF8("blocked — stagedir still has extras.")
+                            : drain_note);
         return false;
     };
 
@@ -434,10 +424,13 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
          * incomplete. */
         if (!was_complete || QuietBatchActive()) {
             const GuiNote note = RunAgentFlow(*step);
-            toast(step, note.message.empty()
-                            ? (note.ok ? wxString()
-                                       : wxString::FromUTF8("chat/paste step did not complete."))
-                            : note.message);
+            if (note.ok) {
+                NotifyStepResult(wxString::FromUTF8("Copied"), step);
+            } else {
+                toast_status(step, note.message.empty()
+                                       ? wxString::FromUTF8("chat/paste step did not complete.")
+                                       : note.message);
+            }
             RefreshAll();
             if (!note.ok) {
                 append_log(1, "make: paste agent flow failed/cancelled");
@@ -461,7 +454,7 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
         } else {
             append_log(1, "make: advance() failed at " + sid);
             RefreshAll();
-            toast(step, wxString::FromUTF8("could not advance from this step."));
+            toast_status(step, wxString::FromUTF8("could not advance from this step."));
         }
         return;
     }
@@ -473,10 +466,13 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
                           std::string(was_complete ? "yes" : "no"));
         if (!was_complete || QuietBatchActive()) {
             const GuiNote note = RunAgentFlow(*step);
-            toast(step, note.message.empty()
-                            ? (note.ok ? wxString()
-                                       : wxString::FromUTF8("code step did not complete."))
-                            : note.message);
+            if (note.ok) {
+                NotifyStepResult(wxString::FromUTF8("Copied"), step);
+            } else {
+                toast_status(step, note.message.empty()
+                                       ? wxString::FromUTF8("code step did not complete.")
+                                       : note.message);
+            }
             RefreshAll();
             if (!note.ok) {
                 append_log(1, "make: code agent flow failed/cancelled");
@@ -500,7 +496,7 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
         } else {
             append_log(1, "make: advance() failed at " + sid);
             RefreshAll();
-            toast(step, wxString::FromUTF8("could not advance from this step."));
+            toast_status(step, wxString::FromUTF8("could not advance from this step."));
         }
         return;
     }
@@ -510,16 +506,20 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
         return;
     }
     const std::string before = engine_->current_step_id();
+    const SopStep *before_step = step;
     if (engine_->try_advance_with_run()) {
         if (engine_->current_step_id() != before) {
             append_log(1, "make: advanced from " + before + " → " + engine_->current_step_id());
             after_advance();
         } else {
+            /* Shell started — result toast fires from NotifyShellCompletions. */
+            if (!before.empty()) {
+                shell_running_ids_.insert(before);
+            }
             FollowCurrentStep(true);
             RefreshAll();
             append_log(1, "make: started/running shell at " + before);
-            toast(engine_->step_at(engine_->current_index()),
-                  wxString::FromUTF8("started shell — Make again after it finishes."));
+            SetStatusBarMessage(wxString::FromUTF8("Shell script is running…"));
         }
     } else {
         FollowCurrentStep(false);
@@ -527,13 +527,13 @@ void MainFrame::DoMake(bool /*from_hotkey*/) {
         const SopStep *cur = engine_->step_at(engine_->current_index());
         if (cur && engine_->is_shell_running(engine_->current_step_id())) {
             append_log(1, "make: still running " + engine_->current_step_id());
-            toast(cur, wxString::FromUTF8("shell still running — Make again after it finishes."));
+            SetStatusBarMessage(wxString::FromUTF8("Shell still running…"));
         } else if (cur && cur->status == SopStepStatus::Error) {
             append_log(0, "make: step error at " + engine_->current_step_id());
-            toast(cur, wxString::FromUTF8("step error — fix or re-run before advancing."));
+            NotifyStepResult(wxString::FromUTF8("Failed to run"), before_step ? before_step : cur);
         } else {
             append_log(1, "make: no progress at " + before);
-            toast(cur, wxString::FromUTF8("no progress — check step status."));
+            toast_status(cur, wxString::FromUTF8("no progress — check step status."));
         }
     }
 }
@@ -754,9 +754,21 @@ void MainFrame::OnGraphSashChanged(wxSplitterEvent &evt) {
 }
 
 void MainFrame::OnEngineUpdate() {
+    /* Snapshot running shells before poll so completion toasts see prior state. */
+    for (const auto &kv : engine_->definition().steps) {
+        if (engine_->is_shell_running(kv.first)) {
+            shell_running_ids_.insert(kv.first);
+        }
+    }
     engine_->poll_completion();
+    NotifyShellCompletions();
     if (engine_->auto_run_state() == SopAutoRunState::Running) {
         engine_->tick_auto_run();
+        for (const auto &kv : engine_->definition().steps) {
+            if (engine_->is_shell_running(kv.first)) {
+                shell_running_ids_.insert(kv.first);
+            }
+        }
     }
     NotifyAutoRunGuiState();
     RefreshAll();

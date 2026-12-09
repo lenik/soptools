@@ -254,6 +254,47 @@ void MainFrame::NotifyBatchStep(const SopStep *step, const wxString &action,
     NotifyUser(title, body);
 }
 
+void MainFrame::NotifyStepResult(const wxString &verb, const SopStep *step) {
+    /* Result-oriented toast: "Copied: Ensure Layout" (not "advanced to …"). */
+    wxString desc = wxString::FromUTF8("(unknown)");
+    if (step) {
+        const std::string dt = step->display_title();
+        desc = dt.empty() ? wxString::FromUTF8(sop_step_id(*step)) : wxString::FromUTF8(dt);
+    }
+    const wxString body =
+        wxString::Format(wxString::FromUTF8("%s: %s"), verb, desc);
+    if (QuietBatchActive()) {
+        NotifyUser(wxString::FromUTF8("sopwin"), body);
+    } else {
+        SetStatusBarMessage(body, true);
+    }
+}
+
+void MainFrame::NotifyShellCompletions() {
+    std::set<std::string> now_running;
+    for (const auto &kv : engine_->definition().steps) {
+        const std::string &id = kv.first;
+        if (engine_->is_shell_running(id)) {
+            now_running.insert(id);
+        }
+    }
+    for (const std::string &id : shell_running_ids_) {
+        if (now_running.count(id)) {
+            continue;
+        }
+        if (!engine_->definition().steps.count(id)) {
+            continue;
+        }
+        const SopStep &step = engine_->definition().steps.at(id);
+        if (step.status == SopStepStatus::Complete) {
+            NotifyStepResult(wxString::FromUTF8("Succeeded to run"), &step);
+        } else if (step.status == SopStepStatus::Error) {
+            NotifyStepResult(wxString::FromUTF8("Failed to run"), &step);
+        }
+    }
+    shell_running_ids_.swap(now_running);
+}
+
 void MainFrame::FollowCurrentStep(bool force_scroll) {
     preview_mode_ = false;
     preview_step_id_.clear();
@@ -675,7 +716,9 @@ bool MainFrame::MaybeOpenChatAgentForCurrent() {
     }
     /* RunAgentFlow already picks batch vs dialog from QuietBatchActive(). */
     const GuiNote note = RunAgentFlow(*step);
-    if (QuietBatchActive() && !note.message.empty()) {
+    if (note.ok) {
+        NotifyStepResult(wxString::FromUTF8("Copied"), step);
+    } else if (QuietBatchActive() && !note.message.empty()) {
         NotifyBatchStep(step, wxString::FromUTF8("Make"), note.message);
     }
     RefreshAll();
@@ -759,7 +802,9 @@ void MainFrame::DoCopy() {
     }
     if (step->is_paste_get() || step->is_code()) {
         const GuiNote note = RunAgentFlow(*step);
-        if (!note.message.empty()) {
+        if (note.ok) {
+            NotifyStepResult(wxString::FromUTF8("Copied"), step);
+        } else if (!note.message.empty()) {
             if (QuietBatchActive()) {
                 NotifyBatchStep(step, wxString::FromUTF8("Copy"), note.message);
             } else {

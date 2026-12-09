@@ -61,6 +61,10 @@ int main(void) {
         expect_true("kind shell", step->kind == SopStepKind::Shell);
         expect_true("has shebang", step->shell_script.rfind("#!/bin/bash", 0) == 0);
         expect_true("sources sop-script", step->shell_script.find(". sop-script") != std::string::npos);
+        expect_true("defines precheck", step->shell_script.find("precheck()") != std::string::npos);
+        expect_true("defines main", step->shell_script.find("main()") != std::string::npos);
+        expect_true("calls sop_shell_entry",
+                    step->shell_script.find("sop_shell_entry") != std::string::npos);
         expect_true("action node", step->is_action());
         expect_true("not user", !step->is_user());
         expect_true("shell not prompt copy", step->is_automatable() && !step->is_prompt_copy());

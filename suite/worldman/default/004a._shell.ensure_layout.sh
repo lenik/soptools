@@ -17,26 +17,26 @@
 
 set -euo pipefail
 
-set_progress 5%
-
-# Early gates (order matters):
-#   1. allow if Figma-generated (.figma/ present)
-#   2. stop if already complete (sop/ present)
-#   3. stop if project type mismatch (no root package.json)
-#   4. otherwise allow (e.g. Codex root app to scoop into web/)
-if [ -d .figma ]; then
-    sop_log 1 "Figma export detected (.figma/); allowing layout."
-elif [ -d sop ]; then
-    set_progress 100%
-    sop_log 1 "sop/ already present; layout already complete — stop."
-    exit 0
-elif [ ! -f package.json ]; then
-    set_progress 100%
-    sop_log 1 "No package.json at project root; not a front-end project — stop."
-    exit 2
-else
+# Condition to exec (graph build uses this for initial exclude):
+#   0 = ok to run; nonzero = don't run / exclude.
+# Order: allow .figma; exclude if sop/ already present; exclude if not FE;
+# otherwise allow (e.g. Codex root app to scoop into web/).
+precheck() {
+    if [ -d .figma ]; then
+        sop_log 1 "Figma export detected (.figma/); allowing layout."
+        return 0
+    fi
+    if [ -d sop ]; then
+        sop_log 1 "sop/ already present; layout already complete — exclude."
+        return 1
+    fi
+    if [ ! -f package.json ]; then
+        sop_log 1 "No package.json at project root; not a front-end project — exclude."
+        return 2
+    fi
     sop_log 1 "Root package.json present; allowing layout scoop into web/."
-fi
+    return 0
+}
 
 # Seed project sop/themes/ from the WorldMan suite attachment.
 # Attachment lives at suite/worldman/themes/ (sibling of language branches).
@@ -168,71 +168,74 @@ ensure_git_init_commit() {
     sop_log 1 "[sop004] commit recorded."
 }
 
-# Skip if a prior run already produced the WorldMan layout. Re-running would
-# move backend/prisma/sop/… into web/ and destroy the tree.
-if [ -d web ] && [ -d backend ] && [ -d prisma ] && [ -d sop ] && [ -d docs ] && {
-       [ -f web/package.json ] || [ -d web/src ] ||
-           [ -f web/vite.config.ts ] || [ -f web/vite.config.js ] ||
-           [ -f web/vite.config.mts ] || [ -f web/index.html ]
-   }; then
-    seed_sop_themes
-    set_progress 80%
-    ensure_git_init_commit "$(cat <<'EOF'
+main() {
+    set_progress 5%
+
+    # Skip if a prior run already produced the WorldMan layout. Re-running would
+    # move backend/prisma/sop/… into web/ and destroy the tree.
+    if [ -d web ] && [ -d backend ] && [ -d prisma ] && [ -d sop ] && [ -d docs ] && {
+           [ -f web/package.json ] || [ -d web/src ] ||
+               [ -f web/vite.config.ts ] || [ -f web/vite.config.js ] ||
+               [ -f web/vite.config.mts ] || [ -f web/index.html ]
+       }; then
+        seed_sop_themes
+        set_progress 80%
+        ensure_git_init_commit "$(cat <<'EOF'
 [sop004] ensure layout and themes
 
 - WorldMan layout already present; re-seeded sop/themes/ if needed
 - Ensure git history exists for later [sopNNN] commits
 EOF
 )"
-    set_progress 100%
-    sop_log 1 "WorldMan layout already present under web/; skipping Figma refactor."
-    exit 0
-fi
+        set_progress 100%
+        sop_log 1 "WorldMan layout already present under web/; skipping Figma refactor."
+        return 0
+    fi
 
-mkdir -p sop docs prisma backend web-e2e mobile mobile-e2e docker i-local i-medium
-set_progress 10%
+    mkdir -p sop docs prisma backend web-e2e mobile mobile-e2e docker i-local i-medium
+    set_progress 10%
 
-archive_figma_scaffolding
-set_progress 15%
+    archive_figma_scaffolding
+    set_progress 15%
 
-# Retire prior .git by rename (never rm -rf). Product history starts at the
-# WorldMan layout commit via git init below; agents cannot reset to the raw
-# export through the active repo. The Figma original may also live outside
-# this tree for parallel reference. Scaffolding under sop/figma-archive/ is
-# only lightweight export metadata.
-retire_prior_git
-set_progress 20%
+    # Retire prior .git by rename (never rm -rf). Product history starts at the
+    # WorldMan layout commit via git init below; agents cannot reset to the raw
+    # export through the active repo. The Figma original may also live outside
+    # this tree for parallel reference. Scaffolding under sop/figma-archive/ is
+    # only lightweight export metadata.
+    retire_prior_git
+    set_progress 20%
 
-mkdir -p web
-set_progress 25%
+    mkdir -p web
+    set_progress 25%
 
-# Move remaining top-level export content into web/. Keep WorldMan root dirs
-# (sop/ already holds figma-archive/) and retired *.git dirs at the root.
-shopt -s dotglob nullglob
-keep_at_root='|web|sop|docs|prisma|backend|web-e2e|mobile|mobile-e2e|docker|i-local|i-medium|'
-for entry in * .[!.]* ..?*; do
-    [ -e "$entry" ] || continue
-    case "$entry" in
-        *.git) continue ;;
-    esac
-    case "$keep_at_root" in
-        *"|$entry|"*) continue ;;
-    esac
-    mv "$entry" "web/"
-done
-set_progress 45%
+    # Move remaining top-level export content into web/. Keep WorldMan root dirs
+    # (sop/ already holds figma-archive/) and retired *.git dirs at the root.
+    shopt -s dotglob nullglob
+    keep_at_root='|web|sop|docs|prisma|backend|web-e2e|mobile|mobile-e2e|docker|i-local|i-medium|'
+    for entry in * .[!.]* ..?*; do
+        [ -e "$entry" ] || continue
+        case "$entry" in
+            *.git) continue ;;
+        esac
+        case "$keep_at_root" in
+            *"|$entry|"*) continue ;;
+        esac
+        mv "$entry" "web/"
+    done
+    set_progress 45%
 
-# Keep a root .gitignore if the export had one under web/.
-[ -f web/.gitignore ] && mv web/.gitignore .
-ensure_gitignore_star_git
-set_progress 55%
+    # Keep a root .gitignore if the export had one under web/.
+    [ -f web/.gitignore ] && mv web/.gitignore .
+    ensure_gitignore_star_git
+    set_progress 55%
 
-# sop/themes/ is a fork of the suite theme attachment (palettes + generate
-# script) for step 011 theming.
-seed_sop_themes
-set_progress 70%
+    # sop/themes/ is a fork of the suite theme attachment (palettes + generate
+    # script) for step 011 theming.
+    seed_sop_themes
+    set_progress 70%
 
-ensure_git_init_commit "$(cat <<'EOF'
+    ensure_git_init_commit "$(cat <<'EOF'
 [sop004] init from Figma export layout
 
 - Move exported UI under web/; create standard WorldMan package dirs
@@ -241,11 +244,14 @@ ensure_git_init_commit "$(cat <<'EOF'
 - Seed sop/themes/ fork for later theming
 EOF
 )"
-set_progress 100%
+    set_progress 100%
 
-# Expected layout after this step:
-#   project/{sop,prisma,backend,web,web-e2e,mobile,mobile-e2e,docs,docker,i-local,i-medium,...}
-# The Figma-exported application must live only under web/.
-# Do not move repository-level files back into web/ after this point.
+    # Expected layout after this step:
+    #   project/{sop,prisma,backend,web,web-e2e,mobile,mobile-e2e,docs,docker,i-local,i-medium,...}
+    # The Figma-exported application must live only under web/.
+    # Do not move repository-level files back into web/ after this point.
 
-sop_log 1 "Figma export refactored under web/; WorldMan layout ready."
+    sop_log 1 "Figma export refactored under web/; WorldMan layout ready."
+}
+
+sop_shell_entry "$@"

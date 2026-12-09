@@ -171,13 +171,20 @@ GUI **查看 → 语言** 在当前套件内切换 `default` / `zh_CN` / `ja`（
 
 ## Shell 步骤环境
 
-Shell 步骤通常以 `. sop-script` 开头。sopwin 提供：
+Shell 步骤通常以 `. sop-script` 开头，并必须定义：
+
+- `precheck()` — 执行条件；返回 `0` 表示可跑，非 0 表示不跑（构图时据此设初始 exclude）
+- `main()` — 实际工作
+- 末尾调用 `sop_shell_entry "$@"`
+
+sopwin 提供：
 
 - 工作目录 = 项目目录
 - `PATH` 含 `<prefix>/share/soptools/extension/bash`（或源码 `extension/bash`）
 - `SOP_PROJECT_DIR`、`SOP_DIR`、`SOP_STEP_ID`、`SOP_LOGLEVEL`、`LOGLEVEL`、
-  `SOP_PROGRESS_FIFO`、`SOP_SAVE_AS`、`SOP_APPEND_TO`、`SOP_PARSE`、
-  `SOP_FILE_LINK`、`SOP_PARENT_DISPLAY`
+  `SOP_PROGRESS_FIFO`、`SOP_SHELL_MODE`（`run` 或 `precheck`）、
+  `SOP_SAVE_AS`、`SOP_APPEND_TO`、`SOP_PARSE`、`SOP_FILE_LINK`、
+  `SOP_PARENT_DISPLAY`
 
 脚本用 `set_progress 10%` 报告**自身**进度（非整条 SOP）。GUI 进度条跟该 FIFO。
 

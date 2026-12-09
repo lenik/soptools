@@ -1,23 +1,32 @@
 #!/usr/bin/env bash
-# Bootstrap from a Vrischika template using vsk.
+# 使用 vsk 从 Vrischika 模板引导项目。
 . sop-script 2>/dev/null || true
 set -euo pipefail
 : "${SOP_PROJECT_DIR:=$PWD}"
 cd "$SOP_PROJECT_DIR"
 
-TEMPLATE="${VRISCHIKA_TEMPLATE:-}"
-if [ -z "$TEMPLATE" ]; then
-  echo "Set VRISCHIKA_TEMPLATE to a template id (see suite/vrischika/catalog.md)" >&2
-  exit 2
-fi
+precheck() {
+    if [ -z "${VRISCHIKA_TEMPLATE:-}" ]; then
+        echo "Set VRISCHIKA_TEMPLATE to a template id (see suite/vrischika/catalog.md)" >&2
+        return 2
+    fi
+    return 0
+}
 
-if command -v vsk >/dev/null 2>&1; then
-  if [ ! -f VERSION ]; then
-    name=$(basename "$SOP_PROJECT_DIR")
-    vsk create -l "$TEMPLATE" "/tmp/_vsk_$name" || true
-    # If already a project tree, skip create
-  fi
-fi
+main() {
+    local TEMPLATE="${VRISCHIKA_TEMPLATE}"
 
-mkdir -p sop stages
-echo "bootstrap ok for template=$TEMPLATE"
+    if command -v vsk >/dev/null 2>&1; then
+        if [ ! -f VERSION ]; then
+            local name
+            name=$(basename "$SOP_PROJECT_DIR")
+            vsk create -l "$TEMPLATE" "/tmp/_vsk_$name" || true
+            # 若已是项目树则跳过 create
+        fi
+    fi
+
+    mkdir -p sop stages
+    echo "bootstrap ok for template=$TEMPLATE"
+}
+
+sop_shell_entry "$@"

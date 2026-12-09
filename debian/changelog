@@ -1,3 +1,13 @@
+soptools (1.3.2) unstable; urgency=medium
+
+  * sopwin Batch Make notifications report execution results, not the node
+    entered: `Copied: <step title>` for clipboard Make; `Succeeded to run:
+    <step title>` (or Failed) when a shell finishes.
+  * Shell steps: require `precheck()` / `main()` via `sop_shell_entry`; graph
+    build runs `SOP_SHELL_MODE=precheck` to set initial exclude.
+
+ -- Lenik <soptools@bodz.net>  Wed, 09 Dec 2026 12:30:00 +0800
+
 soptools (1.3.1) unstable; urgency=medium
 
   * sopwin -D/--define NAME[=VALUE]: set suite schema.json bits/enums from CLI

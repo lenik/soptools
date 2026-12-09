@@ -5,6 +5,12 @@ Shipped projects pin the template they ran in `sop/template-version` (written
 by step `010`). Use this file + [`RETROFIT-zh_CN.md`](./RETROFIT-zh_CN.md) to
 self-iterate when the pack moves ahead.
 
+## 2.8.0 — 2026-12-09
+
+- Shell step `004` reorganized into required `precheck()` / `main()` (via
+  `sop_shell_entry`). Graph build runs `precheck` to set initial exclude
+  (already-done `sop/`, or non–front-end project).
+
 ## 2.7.0 — 2026-12-09
 
 - Replace bit **`doc-ready`** with enum **`docs-source`** (default `chatgpt`):

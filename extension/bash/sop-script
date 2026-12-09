@@ -5,6 +5,14 @@
 # sopwin prepends <pkgdatadir>/extension/bash to PATH and exports:
 #   SOP_PROJECT_DIR  SOP_DIR  SOP_STEP_ID  SOP_LOGLEVEL  LOGLEVEL
 #   SOP_PROGRESS_FIFO  (named pipe for set_progress — this script's progress only)
+#   SOP_SHELL_MODE     run (default) | precheck
+#
+# Shell steps must define:
+#   precheck()  — condition to exec; 0 = ok to run, nonzero = don't run
+#   main()      — the work to perform
+# and end with: sop_shell_entry "$@"
+#
+# Graph building runs with SOP_SHELL_MODE=precheck to set initial exclude.
 
 # shellcheck disable=SC2034
 : "${SOP_PROJECT_DIR:=${PWD:-.}}"
@@ -13,8 +21,9 @@
 : "${SOP_LOGLEVEL:=0}"
 : "${LOGLEVEL:=$SOP_LOGLEVEL}"
 : "${SOP_PROGRESS_FIFO:=}"
+: "${SOP_SHELL_MODE:=run}"
 
-export SOP_PROJECT_DIR SOP_DIR SOP_STEP_ID SOP_LOGLEVEL LOGLEVEL SOP_PROGRESS_FIFO
+export SOP_PROJECT_DIR SOP_DIR SOP_STEP_ID SOP_LOGLEVEL LOGLEVEL SOP_PROGRESS_FIFO SOP_SHELL_MODE
 
 # Stay in the project tree unless the step already changed directory.
 if [ -n "${SOP_PROJECT_DIR}" ] && [ -d "${SOP_PROJECT_DIR}" ]; then
@@ -59,4 +68,26 @@ set_progress() {
         printf 'progress %s%%\n' "${pct}" >"${SOP_PROGRESS_FIFO}" 2>/dev/null || true
     fi
     return 0
+}
+
+# Dispatch precheck() / main() based on SOP_SHELL_MODE.
+# Call at the end of every shell step script.
+sop_shell_entry() {
+    case "${SOP_SHELL_MODE:-run}" in
+    precheck)
+        if declare -F precheck >/dev/null 2>&1; then
+            precheck
+            exit $?
+        fi
+        # No precheck defined → treat as ok to run (include).
+        exit 0
+        ;;
+    run|*)
+        if ! declare -F main >/dev/null 2>&1; then
+            sop_die "shell step missing main()"
+        fi
+        main "$@"
+        exit $?
+        ;;
+    esac
 }

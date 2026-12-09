@@ -44,15 +44,18 @@ Roles (leading underscores are visual padding for `ls` alignment and are ignored
 - `figm` — Figma Make copy/paste (extension `.get`)
 - `code` — Codex / coding-agent implementation step
 
-Shell steps use extension `.sh` (code-first, documentation in comments). They usually begin with:
-
-```bash
-. sop-script
-```
-
-`sopwin` runs them with `cwd` = project directory and exports `PATH` (including `<pkgdatadir>/extension/bash`), `SOP_PROJECT_DIR`, `SOP_DIR`, `SOP_STEP_ID`, `SOP_LOGLEVEL`, `LOGLEVEL`, and `SOP_PROGRESS_FIFO`. A running script reports **its own** progress with `set_progress 10%` (or `30.78%`) — not the overall SOP session progress. sopwin reads the FIFO and updates the gauge for that script. Code prompt steps remain Markdown (`.md`). Bodies sent to the coding agent use
-**plain task language** (what to build/fix in the repo) — do not rely on the
-model knowing SOP step ids, sopwin, or pack routing; keep that in this README.
+Shell steps use extension `.sh` (code-first, documentation in comments). They
+begin with `. sop-script`, define `precheck()` / `main()`, and end with
+`sop_shell_entry "$@"`. `precheck` returns `0` to run or nonzero to skip
+(graph build uses it for initial exclude). `sopwin` sets `cwd` = project dir
+and exports `PATH` (including `<pkgdatadir>/extension/bash`),
+`SOP_PROJECT_DIR`, `SOP_DIR`, `SOP_STEP_ID`, `SOP_LOGLEVEL`, `LOGLEVEL`,
+`SOP_PROGRESS_FIFO`, and `SOP_SHELL_MODE` (`run` / `precheck`). A running
+script reports **its own** progress with `set_progress 10%` (or `30.78%`) —
+not the overall SOP session progress. Code prompt steps remain Markdown
+(`.md`). Bodies sent to the coding agent use **plain task language** (what to
+build/fix in the repo) — do not rely on the model knowing SOP step ids,
+sopwin, or pack routing; keep that in this README.
 
 Markdown / `.get` steps may start with an optional YAML frontmatter block:
 

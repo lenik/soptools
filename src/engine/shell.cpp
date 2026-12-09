@@ -36,6 +36,126 @@ bool SopEngine::is_shell_running(const std::string &step_id) const {
     return it != shell_runs_.end() && it->second && it->second->running;
 }
 
+namespace {
+
+std::string shell_path_prefix(const std::string &source_root) {
+    const std::string extension_bash = resolve_extension_bash_dir(source_root);
+    const char *old_path = getenv("PATH");
+    return extension_bash + ":" + (old_path && old_path[0] ? old_path : "/usr/bin:/bin");
+}
+
+std::string shell_env_prefix(const std::string &project_dir, const std::string &sop_dir,
+                             const std::string &step_id, int loglevel, const std::string &path_value,
+                             const std::string &mode, const std::string &fifo_path) {
+    std::ostringstream env_prefix;
+    env_prefix << "cd " << shell_single_quote(project_dir)
+               << " && PATH=" << shell_single_quote(path_value)
+               << " SOP_PROJECT_DIR=" << shell_single_quote(project_dir)
+               << " SOP_DIR=" << shell_single_quote(sop_dir)
+               << " SOP_STEP_ID=" << shell_single_quote(step_id)
+               << " SOP_LOGLEVEL=" << loglevel << " LOGLEVEL=" << loglevel
+               << " SOP_SHELL_MODE=" << shell_single_quote(mode) << " ";
+    if (!fifo_path.empty()) {
+        env_prefix << "SOP_PROGRESS_FIFO=" << shell_single_quote(fifo_path) << " ";
+    }
+    return env_prefix.str();
+}
+
+} /* namespace */
+
+void SopEngine::apply_shell_prechecks() {
+    for (const auto &kv : def_.steps) {
+        const SopStep &step = kv.second;
+        if (step.kind != SopStepKind::Shell || step.shell_script.empty()) {
+            continue;
+        }
+        if (is_config_ignored(kv.first)) {
+            continue;
+        }
+        const int rc = run_shell_precheck(kv.first);
+        if (rc != 0) {
+            excluded_steps_[kv.first] = true;
+            log(1, "shell precheck excluded " + kv.first + " (exit " + std::to_string(rc) + ")");
+        }
+    }
+}
+
+int SopEngine::run_shell_precheck(const std::string &step_id) {
+    if (!def_.steps.count(step_id)) {
+        return 1;
+    }
+    const SopStep &step = def_.steps.at(step_id);
+    if (step.shell_script.empty()) {
+        return 0;
+    }
+
+#ifdef SOURCE_ROOT
+    const std::string source_root = SOURCE_ROOT;
+#else
+    const std::string source_root;
+#endif
+    const std::string path_value = shell_path_prefix(source_root);
+    const std::string script_path = step.filepath;
+    const bool run_file = script_path.size() >= 3 &&
+                          script_path.compare(script_path.size() - 3, 3, ".sh") == 0;
+
+    std::string cmd =
+        shell_env_prefix(opts_.project_dir, opts_.sop_dir, step_id, opts_.verbose, path_value,
+                         "precheck", {});
+    if (run_file) {
+        cmd += "bash -- " + shell_single_quote(script_path);
+    } else {
+        std::string wrapped = ". sop-script\n" + step.shell_script;
+        if (wrapped.find("sop_shell_entry") == std::string::npos) {
+            wrapped += "\nsop_shell_entry\n";
+        }
+        cmd += "bash -lc " + shell_single_quote(wrapped);
+    }
+
+    int pipefd[2] = {-1, -1};
+    if (::pipe(pipefd) != 0) {
+        log(0, "shell precheck pipe failed for " + step_id);
+        return 1;
+    }
+    const pid_t child = fork();
+    if (child < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        log(0, "shell precheck fork failed for " + step_id);
+        return 1;
+    }
+    if (child == 0) {
+        close(pipefd[0]);
+        if (dup2(pipefd[1], STDOUT_FILENO) < 0 || dup2(pipefd[1], STDERR_FILENO) < 0) {
+            _exit(127);
+        }
+        if (pipefd[1] != STDOUT_FILENO && pipefd[1] != STDERR_FILENO) {
+            close(pipefd[1]);
+        }
+        execl("/bin/bash", "bash", "-c", cmd.c_str(), static_cast<char *>(nullptr));
+        _exit(127);
+    }
+    close(pipefd[1]);
+    /* Drain output so a chatty precheck cannot fill the pipe and block. */
+    std::array<char, 1024> buf{};
+    while (read(pipefd[0], buf.data(), buf.size()) > 0) {
+    }
+    close(pipefd[0]);
+
+    int status = 0;
+    if (waitpid(child, &status, 0) < 0) {
+        log(0, "shell precheck wait failed for " + step_id);
+        return 1;
+    }
+    if (WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    if (WIFSIGNALED(status)) {
+        return 128 + WTERMSIG(status);
+    }
+    return 1;
+}
+
 double SopEngine::shell_progress_pct(const std::string &step_id) const {
     std::lock_guard<std::mutex> lock(shell_mu_);
     auto it = shell_runs_.find(step_id);
@@ -95,10 +215,8 @@ bool SopEngine::run_shell(const std::string &step_id) {
 #else
         const std::string source_root;
 #endif
+        const std::string path_value = shell_path_prefix(source_root);
         const std::string extension_bash = resolve_extension_bash_dir(source_root);
-        const char *old_path = getenv("PATH");
-        const std::string path_value =
-            extension_bash + ":" + (old_path && old_path[0] ? old_path : "/usr/bin:/bin");
 
         /* Named pipe for script set_progress <-> sopwin (this script only). */
         char fifo_tmpl[] = "/tmp/sop-progress-XXXXXX";
@@ -193,31 +311,26 @@ bool SopEngine::run_shell(const std::string &step_id) {
             });
         }
 
-        std::ostringstream env_prefix;
-        env_prefix << "cd " << shell_single_quote(project_dir)
-                   << " && PATH=" << shell_single_quote(path_value)
-                   << " SOP_PROJECT_DIR=" << shell_single_quote(project_dir)
-                   << " SOP_DIR=" << shell_single_quote(sop_dir)
-                   << " SOP_STEP_ID=" << shell_single_quote(step_id)
-                   << " SOP_LOGLEVEL=" << loglevel << " LOGLEVEL=" << loglevel << " ";
-        if (!fifo_path.empty()) {
-            env_prefix << "SOP_PROGRESS_FIFO=" << shell_single_quote(fifo_path) << " ";
-        }
-
-        std::string cmd;
+        std::string cmd =
+            shell_env_prefix(project_dir, sop_dir, step_id, loglevel, path_value, "run", fifo_path);
         if (run_file) {
-            cmd = env_prefix.str() + "bash -- " + shell_single_quote(script_path);
+            cmd += "bash -- " + shell_single_quote(script_path);
             run->log += "$ cd " + project_dir + "\n";
             run->log += "$ # PATH includes " + extension_bash + "\n";
+            run->log += "$ # SOP_SHELL_MODE=run\n";
             if (!fifo_path.empty()) {
                 run->log += "$ # SOP_PROGRESS_FIFO=" + fifo_path + "\n";
             }
             run->log += "$ bash -- " + script_path + "\n";
         } else {
             std::string wrapped = ". sop-script\n" + script;
-            cmd = env_prefix.str() + "bash -lc " + shell_single_quote(wrapped);
+            if (wrapped.find("sop_shell_entry") == std::string::npos) {
+                wrapped += "\nsop_shell_entry\n";
+            }
+            cmd += "bash -lc " + shell_single_quote(wrapped);
             run->log += "$ cd " + project_dir + "\n";
             run->log += "$ # PATH includes " + extension_bash + "\n";
+            run->log += "$ # SOP_SHELL_MODE=run\n";
             run->log += script;
             if (!script.empty() && script.back() != '\n') {
                 run->log += "\n";

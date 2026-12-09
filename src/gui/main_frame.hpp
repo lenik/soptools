@@ -88,6 +88,8 @@ private:
     /* Dedupe batch toasts when auto-run pauses on the same step. */
     SopAutoRunState last_auto_run_state_ = SopAutoRunState::Idle;
     std::string last_auto_run_toast_sid_;
+    /* Shell ids observed running — used to toast on completion. */
+    std::set<std::string> shell_running_ids_;
     SopGlobalHotkeys global_hotkeys_;
 
     void CreateMenu();
@@ -110,6 +112,8 @@ private:
     void NotifyUser(const wxString &title, const wxString &message);
     /* Batch toast: title = step id + display title; body = "Action: what happened". */
     void NotifyBatchStep(const SopStep *step, const wxString &action, const wxString &happened);
+    /* Execution-result toast: "Copied: <title>" / "Succeeded to run: <title>". */
+    void NotifyStepResult(const wxString &verb, const SopStep *step);
     bool ResolveStepInteractions(const SopStep &step, std::string *resolved_body);
     /* Work helpers return status text; GUI (DoMake/…) builds toasts. */
     struct GuiNote {
@@ -130,9 +134,10 @@ private:
     void DoCopy();
     void DoBack(bool from_hotkey);
     void DoMake(bool from_hotkey);
-    void NotifyMakeAdvanced(bool from_hotkey);
     /* Batch: toast when auto-run pauses / finishes (engine only logs). */
     void NotifyAutoRunGuiState();
+    /* Toast Succeeded/Failed to run when a shell exits (batch). */
+    void NotifyShellCompletions();
     /* Drop graph-click preview, select + scroll the run location into view. */
     void FollowCurrentStep(bool force_scroll);
     void RefreshProgressBar();
