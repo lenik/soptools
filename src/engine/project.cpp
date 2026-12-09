@@ -243,7 +243,9 @@ bool save_project_config(const SopEngine &engine, std::string *error) {
 
     for (const auto &kv : engine.definition().steps) {
         const std::string &id = kv.first;
-        if (engine.is_excluded(id)) {
+        /* Require-* failures are derived from config on load — do not persist
+         * them as state.*=excluded (that sticky flag survived use-figma flips). */
+        if (engine.is_excluded(id) && !engine.is_config_ignored(id)) {
             out << "state." << id << "=excluded\n";
         }
         if (engine.is_complete(id)) {

@@ -100,6 +100,31 @@ int main(void) {
         expect_eq_str("resumed location", engine2.current_step_id(), want);
     }
 
+    /* -Duse-figma=false must satisfy Require-None on 007z (Codex path), even when
+     * schema default is use-figma=true and an old status still says excluded. */
+    {
+        const fs::path sticky = fs::temp_directory_path() / "sopwin_figma_none_test";
+        fs::remove_all(sticky, ec);
+        fs::create_directories(sticky / "sop", ec);
+        {
+            std::ofstream out(sticky / "sop" / "status");
+            out << "config.use-figma=false\n";
+            out << "config.docs-source=provided\n";
+            out << "state.007zcode=excluded\n";
+        }
+        SopRuntimeOptions o2;
+        o2.project_dir = sticky.string();
+        o2.sop_dir = fs::absolute(sop_dir).string();
+        o2.gui = false;
+        o2.config_defines = {{"use-figma", "false"}, {"docs-source", "provided"}};
+        SopEngine e2(o2);
+        expect_true("load sop use-figma=false", e2.load_sop());
+        expect_true("007z included under Require-None", !e2.is_excluded("007zcode"));
+        expect_true("007z not config-ignored", !e2.is_config_ignored("007zcode"));
+        expect_true("001a ignored when use-figma off", e2.is_config_ignored("001afigm"));
+        fs::remove_all(sticky, ec);
+    }
+
     fs::remove_all(tmp, ec);
     return failures == 0 ? 0 : 1;
 }

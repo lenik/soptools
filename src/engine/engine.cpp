@@ -35,11 +35,12 @@ namespace fs = std::filesystem;
 SopEngine::SopEngine(SopRuntimeOptions opts) : opts_(std::move(opts)) {}
 
 void SopEngine::apply_suite_config() {
-    /* Enablement from Require-* + Select exclusivity (variant is sort-only). */
+    /* Authoritative enablement from Require-* + Select exclusivity.
+     * Always assign included/excluded from the *current* config so a prior
+     * default (e.g. use-figma=true) cannot leave sticky exclusions after
+     * -Duse-figma=false / status flips the bit (Require-None must clear). */
     for (const auto &kv : def_.steps) {
-        if (!step_satisfies_config(kv.second.require, config_)) {
-            excluded_steps_[kv.first] = true;
-        }
+        excluded_steps_[kv.first] = !step_satisfies_config(kv.second.require, config_);
     }
     for (const auto &kv : def_.branch_groups) {
         if (kv.second.step_ids.size() <= 1) {
@@ -49,14 +50,10 @@ void SopEngine::apply_suite_config() {
         for (const std::string &id : kv.second.step_ids) {
             if (step_satisfies_config(def_.steps.at(id).require, config_)) {
                 candidates.push_back(id);
-            } else {
-                excluded_steps_[id] = true;
             }
         }
         if (kv.second.kind != SopBranchKind::Select) {
-            for (const std::string &id : candidates) {
-                excluded_steps_[id] = false;
-            }
+            /* Parallel / multi None: config-ok candidates already included above. */
             continue;
         }
         std::string chosen;
