@@ -23,7 +23,8 @@ Figma Make 或 Codex（`001a` / `004` / `007z`；`010` 变体）。
   连边（多父 join hub）
 - **Shell 步骤** — 在项目目录执行，扩展 `PATH`，经进度 FIFO 驱动进度条
 - **持久化** — 位置与排除项写入项目 `sop/status`
-- **语言 / 分支** — `LANG` 选择套件分支；**查看 → 语言** 在当前套件内切换
+- **变体** — `-l/--variant` 选择套件子目录；未指定时由 locale 自动选
+  `default` / `zh_CN` / `ja`。**查看 → 变体** 在当前套件内切换（locale 也是变体）
 - **SOP 编辑器** — `sopwin edit SOPDIR`
 
 ## SOP 套件
@@ -32,12 +33,18 @@ Figma Make 或 Codex（`001a` / `004` / `007z`；`010` 变体）。
 
 ### worldman
 
+短提示英文变体：`sopwin -lsimple …`。`common/` 步骤始终合并进当前变体；
+提示里 `${suitedir}` 等会在复制到剪贴板时展开。
+
 ```text
 suite/worldman/
-    default/    # 英文
+    common/     # 始终加载（如 shell 004）
+    default/    # 英文（完整提示）
+    simple/     # 英文（短提示）
     zh_CN/      # 简体中文
     ja/         # 日文
     themes/     # catalog/ + minor|vibe|country → 000 复制到 sop/themes/
+    webdesign/  # 共享设计说明（${suitedir}/webdesign）
 ```
 
 大致内容：Figma 布局重构并播种 `sop/themes/`（000）、web 重构与资源本地化
@@ -96,26 +103,30 @@ soptools [选项] [项目目录]
 | 选项 | 含义 |
 |------|------|
 | `-s, --suite NAME` | `suite/` 下的套件名（默认 `worldman`） |
-| `-S, --sop-dir DIR` | 显式 SOP 目录（覆盖套件 / LANG） |
+| `-l, --variant NAME` | 套件变体（`simple`、`zh_CN` 等；默认由 LANG 决定） |
+| `-o, --origin STEP` | 起点 / Home 复位步骤（`020`、`20`、`020a`…） |
+| `-S, --sop-dir DIR` | 显式 SOP 目录（覆盖套件 / 变体） |
 | `-g, --gui` | 强制 GUI |
 | `-c, --console` | 仅控制台 |
 | `-C, --chdir DIR` | 显式项目目录（不向上查找父级 `.git`） |
 | `-v` / `-q` | 增加 / 减少日志 |
 | `-h` / `--version` | 帮助 / 版本 |
 
-分支（`default` / `zh_CN` / `ja`）由 `LANG` / `LC_ALL` / `LC_MESSAGES` 决定
-（除非使用 `-S`）。
+未指定 `-l` 时，变体（`default` / `zh_CN` / `ja`）由 `LANG` / `LC_ALL` /
+`LC_MESSAGES` 决定（除非使用 `-S`）。
 
 示例：
 
 ```bash
 ./build/sopwin -C ~/src/my-app
-LANG=zh_CN.UTF-8 ./build/sopwin -s worldman -C ~/src/my-app
+./build/sopwin -lsimple -C ~/src/my-app
+./build/sopwin -lzh_CN -C ~/src/my-app
 ./build/sopwin -S suite/worldman/ja -c -C ~/src/my-app
 ```
 
-GUI **查看 → 语言** 在当前套件内切换 `default` / `zh_CN` / `ja`（配置键为
-`<suite>-<branch>`）。
+GUI **配置 → 变体** 在当前套件内切换 `default` / `simple` / `zh_CN` / `ja`
+（配置键为 `<suite>-<variant>`）。**Win+Shift+Home** 复位到 `-o` 起点
+（或第一步）。
 
 ### 快捷键（GUI）
 

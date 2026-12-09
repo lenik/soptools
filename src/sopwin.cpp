@@ -62,7 +62,9 @@ static void usage(FILE *out) {
           "  version             Print version and exit\n\n"
           "Global options:\n"
           "  -s, --suite NAME     SOP suite under suite/ (default: worldman)\n"
-          "  -S, --sop-dir DIR    SOP directory (overrides --suite / LANG branch)\n"
+          "  -l, --variant NAME   suite variant (locale or e.g. simple; default: from LANG)\n"
+          "  -o, --origin STEP    start / Home-reset at STEP (020, 20, 020a, …)\n"
+          "  -S, --sop-dir DIR    SOP directory (overrides --suite / --variant)\n"
           "      --stage-dir DIR  watch DIR for incoming files (also SOP_STAGE_DIR)\n"
           "  -b, --batch          enable Batch mode on start (GUI)\n"
           "  -t, --title          enable Copy title only on start (GUI)\n"
@@ -78,8 +80,9 @@ static void usage(FILE *out) {
           "  -q, --quiet          show less logging messages\n"
           "  -h, --help           display this help and exit\n"
           "      --version        output version information and exit\n\n"
-          "Suite branch (default / zh_CN / ja) is chosen from LANG / LC_ALL /\n"
-          "LC_MESSAGES unless --sop-dir is set.\n\n"
+          "Suite variant (default / simple / zh_CN / ja, …) defaults from LANG /\n"
+          "LC_ALL / LC_MESSAGES unless -l/--variant or --sop-dir is set.\n"
+          "A locale name is just another variant (e.g. -lzh_CN).\n\n"
           "sopdlg options (after 'sopdlg' / 'copydlg'):\n"
           "  -t, --title TEXT     window title\n"
           "  -s, --status TEXT    status bar text\n"
@@ -137,6 +140,8 @@ int main(int argc, char **argv) {
     init_i18n(LOCALEDIR);
     std::string sop_dir;
     std::string suite = "worldman";
+    std::string variant; /* empty → suite_variant_from_env() */
+    std::string origin_ref;
     std::string chdir_dir;
     std::string project_arg;
     std::string stage_dir_cli;
@@ -151,6 +156,8 @@ int main(int argc, char **argv) {
 
     static const struct option long_opts[] = {
         {"suite", required_argument, NULL, 's'},
+        {"variant", required_argument, NULL, 'l'},
+        {"origin", required_argument, NULL, 'o'},
         {"sop-dir", required_argument, NULL, 'S'},
         {"sop", required_argument, NULL, 'S'}, /* deprecated alias */
         {"stage-dir", required_argument, NULL, OPT_STAGE_DIR},
@@ -175,13 +182,19 @@ int main(int argc, char **argv) {
         if (optind < argc && argv[optind] && argv[optind][0] != '-') {
             break;
         }
-        int c = getopt_long(argc, argv, "+s:S:btiED:cgC:vqh", long_opts, NULL);
+        int c = getopt_long(argc, argv, "+s:l:o:S:btiED:cgC:vqh", long_opts, NULL);
         if (c == -1) {
             break;
         }
         switch (c) {
         case 's':
             suite = optarg;
+            break;
+        case 'l':
+            variant = optarg;
+            break;
+        case 'o':
+            origin_ref = optarg;
             break;
         case 'S':
             sop_dir = optarg;
@@ -297,8 +310,8 @@ int main(int argc, char **argv) {
     opts.show_ignored = show_ignored;
     opts.show_excluded = show_excluded;
     opts.config_defines = std::move(config_defines);
-    const std::string branch = suite_branch_from_env();
-    opts.sop_dir = resolve_sop_dir(sop_dir, suite, branch, source_root);
+    opts.sop_dir = resolve_sop_dir(sop_dir, suite, variant, source_root);
+    opts.origin_ref = origin_ref;
 
     if (!stage_dir_cli.empty()) {
         opts.stage_dir = stage_dir_cli;

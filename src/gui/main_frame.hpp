@@ -62,7 +62,7 @@ private:
     wxPanel *content_panel_ = nullptr;
     wxToolBar *toolbar_ = nullptr;
     wxMenu *view_menu_ = nullptr;
-    wxMenu *lang_menu_ = nullptr;
+    wxMenu *variant_menu_ = nullptr;
     wxMenu *config_menu_ = nullptr;
     wxMenuItem *action_menu_item_ = nullptr;
     std::vector<std::string> config_enum_names_;
@@ -148,11 +148,11 @@ private:
     void RefreshActionTool();
     void RefreshRunTools();
     void RefreshNav();
-    void SyncLanguageMenu();
+    void SyncVariantMenu();
     void RebuildConfigMenu();
     void SyncConfigMenu();
     std::string ConfigLabelLocale() const;
-    void SwitchLanguagePack(const std::string &lang);
+    void SwitchVariant(const std::string &variant);
     void SetGraphVisible(bool visible);
     void SetLoggingVisible(bool visible);
     void SetDesignMode(bool enabled);
@@ -175,6 +175,9 @@ private:
     void OnCopyTitleOnly(wxCommandEvent &);
     void OnHotkeyBack(wxCommandEvent &);
     void OnHotkeyMake(wxCommandEvent &);
+    void OnHotkeyHome(wxCommandEvent &);
+    void OnResetProcess(wxCommandEvent &);
+    void DoResetProcess(bool from_hotkey);
     void OnExecute(wxCommandEvent &);
     void OnCopy(wxCommandEvent &);
     void OnStartResume(wxCommandEvent &);
@@ -199,7 +202,7 @@ private:
     void OnHelpLegends(wxCommandEvent &);
     void OnHelpLicense(wxCommandEvent &);
     void OnHelpAbout(wxCommandEvent &);
-    void OnLanguagePack(wxCommandEvent &);
+    void OnVariant(wxCommandEvent &);
     void OnConfigEnum(wxCommandEvent &);
     void OnConfigEnumCycle(wxCommandEvent &);
     void OnConfigBit(wxCommandEvent &);

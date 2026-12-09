@@ -67,7 +67,7 @@ std::string find_project_dir(const std::string &start_dir) {
     return absolute_project_dir(start_dir);
 }
 
-std::string suite_branch_from_env() {
+std::string suite_variant_from_env() {
     const std::string tag = locale_tag_from_env();
     if (tag.empty()) {
         return "default";
@@ -83,10 +83,10 @@ std::string suite_branch_from_env() {
     return "default";
 }
 
-std::string resolve_suite_sop_dir(const std::string &suite, const std::string &branch,
+std::string resolve_suite_sop_dir(const std::string &suite, const std::string &variant,
                                   const std::string &source_root) {
     const std::string suite_name = suite.empty() ? "worldman" : suite;
-    std::string br = branch.empty() ? suite_branch_from_env() : branch;
+    std::string br = variant.empty() ? suite_variant_from_env() : variant;
     /* Prefer SOURCE_ROOT / cwd over SOP_PKGDATADIR so a newer in-tree suite
      * (and its parent schema.json) wins over a stale installed package. */
     std::vector<fs::path> candidates = {
@@ -101,7 +101,7 @@ std::string resolve_suite_sop_dir(const std::string &suite, const std::string &b
 #ifdef SOP_PKGDATADIR
     candidates.push_back(fs::path(SOP_PKGDATADIR) / "suite" / suite_name / br);
 #endif
-    /* Fall back to default branch if LANG branch is missing. */
+    /* Fall back to default variant if requested variant is missing. */
     if (br != "default") {
         candidates.push_back(fs::path(source_root) / "suite" / suite_name / "default");
         candidates.push_back(fs::current_path() / "suite" / suite_name / "default");
@@ -118,11 +118,11 @@ std::string resolve_suite_sop_dir(const std::string &suite, const std::string &b
 }
 
 std::string resolve_sop_dir(const std::string &sop_dir_override, const std::string &suite,
-                            const std::string &branch, const std::string &source_root) {
+                            const std::string &variant, const std::string &source_root) {
     if (!sop_dir_override.empty()) {
         return fs::absolute(sop_dir_override).string();
     }
-    return resolve_suite_sop_dir(suite, branch, source_root);
+    return resolve_suite_sop_dir(suite, variant, source_root);
 }
 
 std::string resolve_extension_bash_dir(const std::string &source_root) {
@@ -147,14 +147,14 @@ std::string resolve_extension_bash_dir(const std::string &source_root) {
     return fs::absolute(fs::path(source_root) / "extension" / "bash").string();
 }
 
-std::string resolve_suite_branch(const std::string &branch, const std::string &beside_sop_dir,
-                                 const std::string &source_root) {
+std::string resolve_suite_variant(const std::string &variant, const std::string &beside_sop_dir,
+                                  const std::string &source_root) {
     std::string suite = "worldman";
     if (!beside_sop_dir.empty()) {
         const fs::path cur = fs::path(beside_sop_dir).lexically_normal();
         const fs::path parent = cur.parent_path();
         if (parent.filename() != "." && !parent.filename().empty()) {
-            /* .../suite/<suite>/<branch> */
+            /* .../suite/<suite>/<variant> */
             if (parent.parent_path().filename() == "suite") {
                 suite = parent.filename().string();
             } else {
@@ -162,7 +162,7 @@ std::string resolve_suite_branch(const std::string &branch, const std::string &b
             }
         }
     }
-    return resolve_suite_sop_dir(suite, branch, source_root);
+    return resolve_suite_sop_dir(suite, variant, source_root);
 }
 
 std::string shell_single_quote(const std::string &value) {

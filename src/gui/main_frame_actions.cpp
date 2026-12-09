@@ -315,11 +315,14 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
     const std::string prior = find_nearest_chat_response(
         engine_->definition(), engine_->active_steps(), engine_->current_index(),
         engine_->options().project_dir);
+    const SopExprContext expr_ctx =
+        make_expr_context(engine_->options().sop_dir, engine_->options().project_dir);
     auto selects = parse_selects(step.body);
     auto optionals = parse_optionals(step.body);
     auto inputs = parse_inputs(step.body);
     if (selects.empty() && optionals.empty() && inputs.empty()) {
-        *resolved_body = expand_response_token(step.body, prior);
+        *resolved_body =
+            expand_step_exprs(expand_response_token(step.body, prior), expr_ctx);
         return true;
     }
 
@@ -358,8 +361,10 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
         for (size_t i = 0; i < optionals.size(); i++) {
             optional_include[i] = false;
         }
-        *resolved_body = apply_step_interactions(step.body, selects, select_answers, optionals,
-                                                 optional_include, inputs, input_values, prior);
+        *resolved_body = expand_step_exprs(
+            apply_step_interactions(step.body, selects, select_answers, optionals,
+                                    optional_include, inputs, input_values, prior),
+            expr_ctx);
         append_log(1, "batch: step interactions used defaults (first select / skip optional / "
                       "input default)");
         return true;
@@ -422,8 +427,10 @@ bool MainFrame::ResolveStepInteractions(const SopStep &step, std::string *resolv
         }
     }
 
-    *resolved_body = apply_step_interactions(step.body, selects, select_answers, optionals,
-                                             optional_include, inputs, input_values, prior);
+    *resolved_body = expand_step_exprs(
+        apply_step_interactions(step.body, selects, select_answers, optionals, optional_include,
+                                inputs, input_values, prior),
+        expr_ctx);
     return true;
 }
 
@@ -732,8 +739,15 @@ bool MainFrame::CopyStepPrompt(const SopStep &step, wxString *err) {
         }
         return false;
     }
+    std::string prompt_body;
+    if (!ResolveStepInteractions(step, &prompt_body)) {
+        if (err) {
+            *err = wxString::FromUTF8("Step interaction cancelled.");
+        }
+        return false;
+    }
     const wxString text = wxString::FromUTF8(
-        clipboard_text_for_step(copy_title_only_, step.display_title(), step.body));
+        clipboard_text_for_step(copy_title_only_, step.display_title(), prompt_body));
     if (!copy_text_to_clipboard(text)) {
         const wxString msg = wxString::FromUTF8("Clipboard copy failed.");
         if (err) {

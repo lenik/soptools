@@ -59,22 +59,31 @@ Bodies may use `\response` (nearest prior chat output) and `<select>` /
 `<option>` blocks (resolved with a dialog before the step runs).
 Project file *sop/AGENTS* maps roles to agent cmdlines (default: *sopwin
 sopdlg* for chat/code).
-The builtin SOP suite is *worldman* under *suite/worldman/* (*default* / *zh_CN* / *ja*).
+The builtin SOP suite is *worldman* under *suite/worldman/* (*default* /
+*simple* / *zh_CN* / *ja*). A locale name is just another variant.
 
-The GUI shows a workflow graph, branch selection, forward/back navigation,
+The GUI shows a workflow graph, variant selection, forward/back navigation,
 automated run controls, and optional logging. Console mode provides a text
 interface with the same workflow engine.
 
 == Options
 
 *-s, --suite* _NAME_::
-  SOP suite under *suite/* (default: *worldman*). Branch (*default* /
-  *zh_CN* / *ja*) comes from *LANG* / *LC_ALL* / *LC_MESSAGES* unless
-  *--sop-dir* is set.
+  SOP suite under *suite/* (default: *worldman*).
+
+*-l, --variant* _NAME_::
+  Suite variant under *suite/<suite>/* (e.g. *simple*, *zh_CN*). When omitted,
+  the locale variant is chosen from *LANG* / *LC_ALL* / *LC_MESSAGES*
+  (*default* / *zh_CN* / *ja*). Example: *sopwin -lsimple*.
+
+*-o, --origin* _STEP_::
+  Start (and *Win+Shift+Home* reset) at _STEP_. Accepts a full step id, short
+  id (*020a*), or sequence (*020*, *20*). Overrides *sop/status* location for
+  this session.
 
 *-S, --sop-dir* _DIR_::
-  Explicit SOP directory (overrides *--suite* and LANG branch). WorldMan
-  branches: *suite/worldman/{default,zh_CN,ja}/*.
+  Explicit SOP directory (overrides *--suite* and *--variant*). WorldMan
+  variants: *suite/worldman/{default,simple,zh_CN,ja}/*.
 
 *-b, --batch*::
   Start the GUI with Batch mode on (quiet Make; Code copies prompt; chat uses

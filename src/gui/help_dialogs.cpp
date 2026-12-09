@@ -253,6 +253,7 @@ void show_shortcuts_dialog(wxWindow *parent) {
         {"player-skip-back", "F7", "Back"},
         {"player-skip-forward", "Win+Shift+F8", "Global Make (same as F8; quiet if Batch on)"},
         {"player-skip-back", "Win+Shift+F7", "Global Back (system-wide; notifies)"},
+        {"home", "Win+Shift+Home", "Reset process to -o origin (or first step)"},
         {"click", "Enter", "Set location to selected / focused graph node"},
         {"click", "Double-click", "Set location to clicked graph node"},
         {"circle-dot", "Click state icon", "Switch selective path (a/z); body click only previews"},

@@ -84,16 +84,25 @@ struct SopGlobalHotkeys::Impl {
     std::thread worker;
     Handler on_back;
     Handler on_make;
+    Handler on_home;
     KeyCode key_f7 = 0;
     KeyCode key_f8 = 0;
+    KeyCode key_home = 0;
 
     void ungrab_all() {
-        if (!dpy || !key_f7 || !key_f8) {
+        if (!dpy) {
             return;
         }
         for (unsigned mods : kGrabMods) {
-            XUngrabKey(dpy, key_f7, mods, root);
-            XUngrabKey(dpy, key_f8, mods, root);
+            if (key_f7) {
+                XUngrabKey(dpy, key_f7, mods, root);
+            }
+            if (key_f8) {
+                XUngrabKey(dpy, key_f8, mods, root);
+            }
+            if (key_home) {
+                XUngrabKey(dpy, key_home, mods, root);
+            }
         }
         XSync(dpy, False);
     }
@@ -115,6 +124,8 @@ struct SopGlobalHotkeys::Impl {
                     fn = on_back;
                 } else if (kc == key_f8) {
                     fn = on_make;
+                } else if (key_home && kc == key_home) {
+                    fn = on_home;
                 }
                 if (fn && wxTheApp) {
                     wxTheApp->CallAfter(fn);
@@ -130,7 +141,7 @@ SopGlobalHotkeys::SopGlobalHotkeys() : impl_(std::make_unique<Impl>()) {}
 
 SopGlobalHotkeys::~SopGlobalHotkeys() { stop(); }
 
-bool SopGlobalHotkeys::start(Handler on_back, Handler on_make) {
+bool SopGlobalHotkeys::start(Handler on_back, Handler on_make, Handler on_home) {
     stop();
 #if SOP_HAVE_X11
     XInitThreads();
@@ -141,6 +152,7 @@ bool SopGlobalHotkeys::start(Handler on_back, Handler on_make) {
     impl_->root = DefaultRootWindow(impl_->dpy);
     impl_->key_f7 = XKeysymToKeycode(impl_->dpy, XK_F7);
     impl_->key_f8 = XKeysymToKeycode(impl_->dpy, XK_F8);
+    impl_->key_home = XKeysymToKeycode(impl_->dpy, XK_Home);
     if (!impl_->key_f7 || !impl_->key_f8) {
         XCloseDisplay(impl_->dpy);
         impl_->dpy = nullptr;
@@ -148,6 +160,7 @@ bool SopGlobalHotkeys::start(Handler on_back, Handler on_make) {
     }
     impl_->on_back = std::move(on_back);
     impl_->on_make = std::move(on_make);
+    impl_->on_home = std::move(on_home);
 
     /* Drop any leftover grabs on this display connection, then claim. */
     impl_->ungrab_all();
@@ -156,6 +169,7 @@ bool SopGlobalHotkeys::start(Handler on_back, Handler on_make) {
     int (*prev)(Display *, XErrorEvent *) = XSetErrorHandler(GrabErrorHandler);
     int f7_ok = 0;
     int f8_ok = 0;
+    int home_ok = 0;
     for (unsigned mods : kGrabMods) {
         const int before = g_grab_bad_access.load();
         XGrabKey(impl_->dpy, impl_->key_f7, mods, impl_->root, True, GrabModeAsync, GrabModeAsync);
@@ -169,13 +183,22 @@ bool SopGlobalHotkeys::start(Handler on_back, Handler on_make) {
         if (g_grab_bad_access.load() == before8) {
             f8_ok++;
         }
+        if (impl_->key_home && impl_->on_home) {
+            const int before_h = g_grab_bad_access.load();
+            XGrabKey(impl_->dpy, impl_->key_home, mods, impl_->root, True, GrabModeAsync,
+                     GrabModeAsync);
+            XSync(impl_->dpy, False);
+            if (g_grab_bad_access.load() == before_h) {
+                home_ok++;
+            }
+        }
     }
     XSetErrorHandler(prev);
     const int bad = g_grab_bad_access.load();
     if (bad > 0) {
         const std::string others = other_sopwin_pids();
         std::fprintf(stderr,
-                     "sopwin: Win+Shift+F7/F8: %d XGrabKey conflict(s) (BadAccess)", bad);
+                     "sopwin: Win+Shift+F7/F8/Home: %d XGrabKey conflict(s) (BadAccess)", bad);
         if (!others.empty()) {
             std::fprintf(stderr, " — other sopwin PID(s): %s (kill them and retry)",
                          others.c_str());
@@ -185,12 +208,15 @@ bool SopGlobalHotkeys::start(Handler on_back, Handler on_make) {
         std::fprintf(stderr, "\n");
     }
 
-    /* Need at least one successful grab for each key (any lock-state variant). */
+    /* Need at least one successful grab for F7 and F8 (any lock-state variant). */
     if (f7_ok == 0 || f8_ok == 0) {
         impl_->ungrab_all();
         XCloseDisplay(impl_->dpy);
         impl_->dpy = nullptr;
         return false;
+    }
+    if (impl_->on_home && impl_->key_home && home_ok == 0) {
+        std::fprintf(stderr, "sopwin: Win+Shift+Home grab failed (reset-process unavailable)\n");
     }
 
     impl_->running = true;
@@ -199,6 +225,7 @@ bool SopGlobalHotkeys::start(Handler on_back, Handler on_make) {
 #else
     (void)on_back;
     (void)on_make;
+    (void)on_home;
     return false;
 #endif
 }
@@ -219,5 +246,6 @@ void SopGlobalHotkeys::stop() {
     }
     impl_->on_back = nullptr;
     impl_->on_make = nullptr;
+    impl_->on_home = nullptr;
 #endif
 }

@@ -35,32 +35,36 @@ Simplified Chinese (`zh_CN`), and Japanese (`ja`).
 - **Shell steps** — run with project cwd, enriched `PATH`, progress FIFO for the
   gauge
 - **Persistence** — workflow location and exclusions under project `sop/status`
-- **Language / branch** — `LANG` selects suite branch; **View → Language**
-  switches within the current suite
+- **Variant** — `-l/--variant` selects a suite subdirectory; when omitted,
+  locale picks `default` / `zh_CN` / `ja`. **Config → Variant** switches within
+  the current suite (locale is just another variant). `common/` steps always
+  merge in. Prompt `${suitedir}` / `${sopdir}` / `${projectdir}` expand for
+  clipboard/agent (unknown `${…}` stays literal)
+- **Origin** — `-o/--origin` sets the start / Home-reset step; Win+Shift+Home
+  resets the process there
 - **SOP editor** — `sopwin edit SOPDIR` authoring UI for suite-style step files
 
 ## SOP suites
 
 Packs live under `suite/`. See [`suite/README.md`](suite/README.md).
 
-### wm
-
-Same WorldMan step graph and gates with **short** English prompts:
-`sopwin -s wm …` (themes shared with worldman).
-
 ### worldman
 
 Guided WorldMan module construction from a Figma export (full prose).
+Short-prompt English: `sopwin -lsimple …`.
 
 ```text
 suite/worldman/
-    default/    # English
+    common/     # always loaded (e.g. shell 004)
+    default/    # English (full prose)
+    simple/     # English (short prompts)
     zh_CN/      # Simplified Chinese
     ja/         # Japanese
     themes/     # catalog/ + minor|vibe|country palettes → sop/themes/ in 000
+    webdesign/  # shared design notes (${suitedir}/webdesign)
 ```
 
-Approximate content (same step ids in every branch): Figma layout refactor +
+Approximate content (same step ids in every variant): Figma layout refactor +
 seed `sop/themes/` (000), web refactor + asset localization (010), semantic
 theming from grouped web palettes + switcher (011), PRD (020), Prisma schema/seed
 (030–040), backend design/implement/tests (050–070), web integration + API docs
@@ -119,32 +123,38 @@ soptools [OPTIONS] [PROJECTDIR]
 | Option | Meaning |
 |--------|---------|
 | `-s, --suite NAME` | Suite under `suite/` (default: `worldman`) |
-| `-S, --sop-dir DIR` | Explicit SOP directory (overrides suite / LANG) |
+| `-l, --variant NAME` | Variant under the suite (`simple`, `zh_CN`, …); default from LANG |
+| `-o, --origin STEP` | Start / Home-reset at step (`020`, `20`, `020a`, …) |
+| `-S, --sop-dir DIR` | Explicit SOP directory (overrides suite / variant) |
 | `-g, --gui` | Force GUI |
 | `-c, --console` | Console only |
 | `-C, --chdir DIR` | Explicit project directory (no parent-`.git` walk) |
 | `-v` / `-q` | More / less logging |
 | `-h` / `--version` | Help / version |
 
-Branch (`default` / `zh_CN` / `ja`) comes from `LANG` / `LC_ALL` /
-`LC_MESSAGES` unless `-S` is set.
+When `-l` is omitted, variant (`default` / `zh_CN` / `ja`) comes from `LANG` /
+`LC_ALL` / `LC_MESSAGES` unless `-S` is set.
 
 Examples:
 
 ```bash
-# Suite worldman; branch from LANG (e.g. en_US → default)
+# Suite worldman; variant from LANG (e.g. en_US → default)
 ./build/sopwin -C ~/src/my-app
 
-# Force Simplified Chinese branch
-LANG=zh_CN.UTF-8 ./build/sopwin -s worldman -C ~/src/my-app
+# Short-prompt English variant
+./build/sopwin -lsimple -C ~/src/my-app
+
+# Force Simplified Chinese variant
+./build/sopwin -lzh_CN -C ~/src/my-app
 
 # Explicit directory
 ./build/sopwin -S suite/worldman/ja -c -C ~/src/my-app
 ```
 
-In the GUI, **View → Language** switches `default` / `zh_CN` / `ja` within the
-current suite (reloads steps; project config is keyed as
-`<suite>-<branch>`).
+In the GUI, **Config → Variant** switches `default` / `simple` / `zh_CN` / `ja`
+within the current suite (reloads steps; project config is keyed as
+`<suite>-<variant>`). **Win+Shift+Home** resets the process to `-o` origin
+(or the first step).
 
 ### Keyboard (GUI)
 

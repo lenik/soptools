@@ -5,8 +5,8 @@
 #include <memory>
 
 /*
- * System-wide Super+Shift+F7 Back / F8 Make (X11). Callbacks on wx main thread.
- * No-op when X11 is unavailable.
+ * System-wide Super+Shift+F7 Back / F8 Make / Home reset (X11).
+ * Callbacks on wx main thread. No-op when X11 is unavailable.
  */
 class SopGlobalHotkeys {
 public:
@@ -18,8 +18,8 @@ public:
     SopGlobalHotkeys(const SopGlobalHotkeys &) = delete;
     SopGlobalHotkeys &operator=(const SopGlobalHotkeys &) = delete;
 
-    /* Register Super+Shift+F7 → on_back, Super+Shift+F8 → on_make. */
-    bool start(Handler on_back, Handler on_make);
+    /* Super+Shift+F7 → on_back, F8 → on_make, Home → on_home. */
+    bool start(Handler on_back, Handler on_make, Handler on_home = {});
     void stop();
 
 private:

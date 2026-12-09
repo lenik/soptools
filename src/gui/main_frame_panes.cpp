@@ -584,6 +584,46 @@ void MainFrame::OnCopyTitleOnly(wxCommandEvent &evt) {
 
 void MainFrame::OnHotkeyBack(wxCommandEvent &) { DoBack(true); }
 
+void MainFrame::OnHotkeyHome(wxCommandEvent &) { DoResetProcess(true); }
+
+void MainFrame::OnResetProcess(wxCommandEvent &) { DoResetProcess(false); }
+
+void MainFrame::DoResetProcess(bool from_hotkey) {
+    (void)from_hotkey;
+    if (agent_busy_) {
+        SetStatusBarMessage(wxString::FromUTF8("Cannot reset while an agent is running."), true);
+        return;
+    }
+    const std::string before = engine_->current_step_id();
+    if (!engine_->reset_process_to_origin()) {
+        const std::string ref = engine_->options().origin_ref.empty()
+                                    ? std::string("(start)")
+                                    : engine_->options().origin_ref;
+        SetStatusBarMessage(wxString::Format(wxString::FromUTF8("Origin not found: %s"),
+                                             wxString::FromUTF8(ref)),
+                            true);
+        if (from_hotkey || QuietBatchActive()) {
+            NotifyBatchStep(engine_->step_at(engine_->current_index()),
+                            wxString::FromUTF8("Reset"),
+                            wxString::FromUTF8("origin not found"));
+        }
+        return;
+    }
+    graph_layout_dirty_ = true;
+    RefreshAll();
+    const std::string now = engine_->current_step_id();
+    const wxString msg =
+        wxString::Format(wxString::FromUTF8("Process reset to %s."),
+                         wxString::FromUTF8(now.empty() ? "(start)" : now));
+    SetStatusBarMessage(msg, true);
+    append_log(1, "reset process: " + (before.empty() ? std::string("(none)") : before) + " → " +
+                      (now.empty() ? std::string("(start)") : now));
+    if (from_hotkey || QuietBatchActive()) {
+        NotifyBatchStep(engine_->step_at(engine_->current_index()), wxString::FromUTF8("Reset"),
+                        msg);
+    }
+}
+
 void MainFrame::OnHotkeyMake(wxCommandEvent &) {
     /* Do not Raise — stay in the user’s current window; toast reports result. */
     append_log(2, "make: global hotkey OnHotkeyMake");
@@ -839,7 +879,7 @@ void MainFrame::OnLoadSop(wxCommandEvent &) {
     ClearStickyStatus();
     RebuildConfigMenu();
     RefreshAll();
-    SyncLanguageMenu();
+    SyncVariantMenu();
     RefreshSuiteBadge();
     SetStatusBarMessage(wxString::FromUTF8("SOP loaded."));
 }
@@ -852,23 +892,29 @@ void MainFrame::OnHelpLicense(wxCommandEvent &) { show_license_dialog(this); }
 
 void MainFrame::OnHelpAbout(wxCommandEvent &) { show_about_dialog(this); }
 
-void MainFrame::SyncLanguageMenu() {
-    if (!lang_menu_) {
+void MainFrame::SyncVariantMenu() {
+    if (!variant_menu_) {
         return;
     }
     const std::string name = std::filesystem::path(engine_->options().sop_dir).filename().string();
-    int id = ID_LANG_EN;
-    if (name == "zh_CN") {
-        id = ID_LANG_ZH_CN;
+    int id = ID_VARIANT_DEFAULT;
+    if (name == "simple") {
+        id = ID_VARIANT_SIMPLE;
+    } else if (name == "zh_CN") {
+        id = ID_VARIANT_ZH_CN;
     } else if (name == "ja") {
-        id = ID_LANG_JA;
+        id = ID_VARIANT_JA;
     }
-    lang_menu_->Check(id, true);
+    variant_menu_->Check(id, true);
 }
 
 std::string MainFrame::ConfigLabelLocale() const {
     const std::string name = std::filesystem::path(engine_->options().sop_dir).filename().string();
-    return name == "default" ? "" : name;
+    /* Non-locale variants use English schema labels. */
+    if (name == "default" || name == "simple") {
+        return "";
+    }
+    return name;
 }
 
 void MainFrame::RebuildConfigMenu() {
@@ -878,6 +924,7 @@ void MainFrame::RebuildConfigMenu() {
     while (config_menu_->GetMenuItemCount() > 0) {
         config_menu_->Destroy(config_menu_->FindItemByPosition(0));
     }
+    variant_menu_ = nullptr;
     config_enum_names_.clear();
     config_bit_names_.clear();
 
@@ -886,63 +933,75 @@ void MainFrame::RebuildConfigMenu() {
     if (schema.empty()) {
         auto *item = config_menu_->Append(wxID_ANY, wxString::FromUTF8("(no suite schema)"));
         item->Enable(false);
-        return;
-    }
-
-    /* Enum “Switch to next” items and bit leaves share Ctrl+1…9.
-     * Reset to defaults is always Ctrl+0. */
-    static const char kDigits[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
-    int accel_i = 0;
-    auto next_accel_suffix = [&]() -> wxString {
-        if (accel_i >= static_cast<int>(sizeof(kDigits))) {
-            return {};
-        }
-        const char d = kDigits[accel_i++];
-        return wxString::Format(wxString::FromUTF8("\tCtrl-%c"), d);
-    };
-
-    int ei = 0;
-    for (const auto &kv : schema.enums) {
-        if (ei >= ID_CONFIG_ENUM_CYCLE_COUNT) {
-            break;
-        }
-        config_enum_names_.push_back(kv.first);
-        auto *sub = new wxMenu();
-        const auto cit = engine_->suite_config().enums.find(kv.first);
-        const std::string cur = cit != engine_->suite_config().enums.end() ? cit->second : "";
-        for (size_t vi = 0; vi < kv.second.size() && vi < static_cast<size_t>(ID_CONFIG_ENUM_STRIDE); vi++) {
-            const std::string &val = kv.second[vi];
-            const int id = ID_CONFIG_ENUM_BASE + ei * ID_CONFIG_ENUM_STRIDE + static_cast<int>(vi);
-            auto *ri = sub->AppendRadioItem(id, wxString::FromUTF8(suite_label(schema, val, loc)));
-            if (val == cur) {
-                ri->Check(true);
+    } else {
+        /* Enum “Switch to next” items and bit leaves share Ctrl+1…9.
+         * Reset to defaults is always Ctrl+0. */
+        static const char kDigits[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+        int accel_i = 0;
+        auto next_accel_suffix = [&]() -> wxString {
+            if (accel_i >= static_cast<int>(sizeof(kDigits))) {
+                return {};
             }
+            const char d = kDigits[accel_i++];
+            return wxString::Format(wxString::FromUTF8("\tCtrl-%c"), d);
+        };
+
+        int ei = 0;
+        for (const auto &kv : schema.enums) {
+            if (ei >= ID_CONFIG_ENUM_CYCLE_COUNT) {
+                break;
+            }
+            config_enum_names_.push_back(kv.first);
+            auto *sub = new wxMenu();
+            const auto cit = engine_->suite_config().enums.find(kv.first);
+            const std::string cur = cit != engine_->suite_config().enums.end() ? cit->second : "";
+            for (size_t vi = 0; vi < kv.second.size() && vi < static_cast<size_t>(ID_CONFIG_ENUM_STRIDE);
+                 vi++) {
+                const std::string &val = kv.second[vi];
+                const int id = ID_CONFIG_ENUM_BASE + ei * ID_CONFIG_ENUM_STRIDE + static_cast<int>(vi);
+                auto *ri = sub->AppendRadioItem(id, wxString::FromUTF8(suite_label(schema, val, loc)));
+                if (val == cur) {
+                    ri->Check(true);
+                }
+            }
+            sub->AppendSeparator();
+            sub->Append(ID_CONFIG_ENUM_CYCLE_BASE + ei,
+                        wxString::FromUTF8("Switch to next") + next_accel_suffix());
+            config_menu_->AppendSubMenu(sub, wxString::FromUTF8(suite_label(schema, kv.first, loc)));
+            ei++;
         }
-        sub->AppendSeparator();
-        sub->Append(ID_CONFIG_ENUM_CYCLE_BASE + ei,
-                    wxString::FromUTF8("Switch to next") + next_accel_suffix());
-        config_menu_->AppendSubMenu(sub, wxString::FromUTF8(suite_label(schema, kv.first, loc)));
-        ei++;
+        if (!schema.enums.empty() && !schema.bits.empty()) {
+            config_menu_->AppendSeparator();
+        }
+        int bi = 0;
+        for (const std::string &bit : schema.bits) {
+            if (bi >= 64) {
+                break;
+            }
+            config_bit_names_.push_back(bit);
+            const int id = ID_CONFIG_BIT_BASE + bi;
+            wxString label = wxString::FromUTF8(suite_label(schema, bit, loc)) + next_accel_suffix();
+            auto *ci = config_menu_->AppendCheckItem(id, label);
+            const auto it = engine_->suite_config().bits.find(bit);
+            ci->Check(it != engine_->suite_config().bits.end() && it->second);
+            bi++;
+        }
+        config_menu_->AppendSeparator();
+        config_menu_->Append(ID_CONFIG_RESET,
+                             wxString::FromUTF8("Reset to defaults") + wxString::FromUTF8("\tCtrl-0"));
     }
-    if (!schema.enums.empty() && !schema.bits.empty()) {
+
+    /* Variant pack switch — no keyboard accelerator. */
+    if (config_menu_->GetMenuItemCount() > 0) {
         config_menu_->AppendSeparator();
     }
-    int bi = 0;
-    for (const std::string &bit : schema.bits) {
-        if (bi >= 64) {
-            break;
-        }
-        config_bit_names_.push_back(bit);
-        const int id = ID_CONFIG_BIT_BASE + bi;
-        wxString label = wxString::FromUTF8(suite_label(schema, bit, loc)) + next_accel_suffix();
-        auto *ci = config_menu_->AppendCheckItem(id, label);
-        const auto it = engine_->suite_config().bits.find(bit);
-        ci->Check(it != engine_->suite_config().bits.end() && it->second);
-        bi++;
-    }
-    config_menu_->AppendSeparator();
-    config_menu_->Append(ID_CONFIG_RESET,
-                         wxString::FromUTF8("Reset to defaults") + wxString::FromUTF8("\tCtrl-0"));
+    variant_menu_ = new wxMenu();
+    variant_menu_->AppendRadioItem(ID_VARIANT_DEFAULT, wxString::FromUTF8("English (default)"));
+    variant_menu_->AppendRadioItem(ID_VARIANT_SIMPLE, wxString::FromUTF8("Simple (short)"));
+    variant_menu_->AppendRadioItem(ID_VARIANT_ZH_CN, wxString::FromUTF8("简体中文 (Chinese)"));
+    variant_menu_->AppendRadioItem(ID_VARIANT_JA, wxString::FromUTF8("Japanese (日本語)"));
+    config_menu_->AppendSubMenu(variant_menu_, wxString::FromUTF8("Variant"));
+    SyncVariantMenu();
 }
 
 void MainFrame::SyncConfigMenu() {
@@ -1080,52 +1139,53 @@ void MainFrame::OnConfigReset(wxCommandEvent &) {
     SetStatusBarMessage(wxString::FromUTF8("Suite config reset to defaults."), true);
 }
 
-void MainFrame::SwitchLanguagePack(const std::string &lang) {
+void MainFrame::SwitchVariant(const std::string &variant) {
 #ifdef SOURCE_ROOT
     const std::string source_root = SOURCE_ROOT;
 #else
     const std::string source_root = ".";
 #endif
-    const std::string branch = (lang == "en") ? "default" : lang;
-    const std::string pack = resolve_suite_branch(branch, engine_->options().sop_dir, source_root);
+    const std::string pack = resolve_suite_variant(variant, engine_->options().sop_dir, source_root);
     if (pack.empty() || !std::filesystem::is_directory(pack)) {
-        wxMessageBox(wxString::Format(wxString::FromUTF8("Suite branch \"%s\" was not found."),
-                                      wxString::FromUTF8(branch)),
-                     wxString::FromUTF8("Language"), wxOK | wxICON_ERROR);
-        SyncLanguageMenu();
+        wxMessageBox(wxString::Format(wxString::FromUTF8("Suite variant \"%s\" was not found."),
+                                      wxString::FromUTF8(variant)),
+                     wxString::FromUTF8("Variant"), wxOK | wxICON_ERROR);
+        SyncVariantMenu();
         return;
     }
     {
         std::error_code ec;
         if (std::filesystem::equivalent(pack, engine_->options().sop_dir, ec) && !ec) {
-            SyncLanguageMenu();
+            SyncVariantMenu();
             return;
         }
     }
     if (!engine_->reload_sop(pack)) {
         wxMessageBox(wxString::FromUTF8("Failed to load SOP pack:\n") + wxString::FromUTF8(pack),
-                     wxString::FromUTF8("Language"), wxOK | wxICON_ERROR);
-        SyncLanguageMenu();
+                     wxString::FromUTF8("Variant"), wxOK | wxICON_ERROR);
+        SyncVariantMenu();
         return;
     }
     graph_layout_dirty_ = true;
     ClearStickyStatus();
     RefreshAll();
     RefreshSuiteBadge();
-    SyncLanguageMenu();
+    SyncVariantMenu();
     RebuildConfigMenu();
-    SetStatusBarMessage(wxString::Format(wxString::FromUTF8("Switched suite branch to %s."),
+    SetStatusBarMessage(wxString::Format(wxString::FromUTF8("Switched suite variant to %s."),
                                          wxString::FromUTF8(std::filesystem::path(pack).filename().string())),
                         true);
 }
 
-void MainFrame::OnLanguagePack(wxCommandEvent &evt) {
-    std::string lang = "en";
-    if (evt.GetId() == ID_LANG_ZH_CN) {
-        lang = "zh_CN";
-    } else if (evt.GetId() == ID_LANG_JA) {
-        lang = "ja";
+void MainFrame::OnVariant(wxCommandEvent &evt) {
+    std::string variant = "default";
+    if (evt.GetId() == ID_VARIANT_SIMPLE) {
+        variant = "simple";
+    } else if (evt.GetId() == ID_VARIANT_ZH_CN) {
+        variant = "zh_CN";
+    } else if (evt.GetId() == ID_VARIANT_JA) {
+        variant = "ja";
     }
-    SwitchLanguagePack(lang);
+    SwitchVariant(variant);
 }
 

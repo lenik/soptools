@@ -214,9 +214,17 @@ bool SopEngine::load_sop() {
     end_status_load();
     log(1, "loaded " + std::to_string(def_.steps.size()) + " SOP steps from " + opts_.sop_dir);
     log(1, "project directory: " + opts_.project_dir);
-    const std::string loc = current_step_id();
-    if (!loc.empty()) {
-        log(1, "resumed at location " + loc);
+    if (!opts_.origin_ref.empty()) {
+        if (apply_origin_start()) {
+            log(1, "origin start at " + current_step_id() + " (-o " + opts_.origin_ref + ")");
+        } else {
+            log(0, "origin not found: " + opts_.origin_ref);
+        }
+    } else {
+        const std::string loc = current_step_id();
+        if (!loc.empty()) {
+            log(1, "resumed at location " + loc);
+        }
     }
     return true;
 }
@@ -283,6 +291,47 @@ void SopEngine::set_current_step_id(const std::string &step_id) {
         }
     }
     log(0, "unknown position id: " + step_id);
+}
+
+bool SopEngine::apply_origin_start() {
+    if (opts_.origin_ref.empty()) {
+        return true;
+    }
+    return reset_process_to_origin();
+}
+
+bool SopEngine::reset_process_to_origin() {
+    if (active_steps_.empty()) {
+        current_index_ = 0;
+        return true;
+    }
+    if (opts_.origin_ref.empty()) {
+        set_current_index(0);
+        return true;
+    }
+    const std::string id = resolve_origin_ref(def_, opts_.origin_ref);
+    if (id.empty()) {
+        return false;
+    }
+    /* Prefer active path; if missing, activate that seq's branch then retry. */
+    for (size_t i = 0; i < active_steps_.size(); i++) {
+        if (active_steps_[i] == id) {
+            set_current_index(i);
+            return true;
+        }
+    }
+    if (def_.steps.count(id)) {
+        const SopStep &st = def_.steps.at(id);
+        activate_branch(st.seq, id);
+        refresh_step_order();
+        for (size_t i = 0; i < active_steps_.size(); i++) {
+            if (active_steps_[i] == id) {
+                set_current_index(i);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool SopEngine::activate_branch(int seq, const std::string &step_id) {

@@ -171,6 +171,7 @@ void MainFrame::CreateMenu() {
     AppendIconMenuItem(procedure_menu, ID_STOP, wxString::FromUTF8("&Stop"), "player-stop");
     procedure_menu->AppendSeparator();
     AppendIconMenuItem(procedure_menu, ID_BACK, wxString::FromUTF8("&Back\tF7"), "player-skip-back");
+    AppendIconMenuItem(procedure_menu, ID_RESET_PROCESS, wxString::FromUTF8("Reset to &origin"), "home");
 
     auto *options_menu = new wxMenu();
     options_menu->AppendCheckItem(ID_BATCH_MODE, wxString::FromUTF8("&Batch mode\tCtrl-B"));
@@ -191,12 +192,6 @@ void MainFrame::CreateMenu() {
     view_menu_->Check(ID_DESIGN_MODE, false);
     view_menu_->Check(ID_SHOW_EXCLUDED, engine_->options().show_excluded);
     view_menu_->Check(ID_SHOW_IGNORED, engine_->options().show_ignored);
-    view_menu_->AppendSeparator();
-    lang_menu_ = new wxMenu();
-    lang_menu_->AppendRadioItem(ID_LANG_EN, wxString::FromUTF8("&English"));
-    lang_menu_->AppendRadioItem(ID_LANG_ZH_CN, wxString::FromUTF8("简体中文 (&Chinese)"));
-    lang_menu_->AppendRadioItem(ID_LANG_JA, wxString::FromUTF8("&Japanese (日本語)"));
-    view_menu_->AppendSubMenu(lang_menu_, wxString::FromUTF8("&Language"));
 
     config_menu_ = new wxMenu();
 
@@ -214,7 +209,6 @@ void MainFrame::CreateMenu() {
     menu_bar->Append(view_menu_, wxString::FromUTF8("&View"));
     menu_bar->Append(help_menu, wxString::FromUTF8("&Help"));
     SetMenuBar(menu_bar);
-    SyncLanguageMenu();
     RebuildConfigMenu();
 
     Bind(wxEVT_MENU, &MainFrame::OnOpenProject, this, ID_OPEN_PROJECT);
@@ -227,6 +221,8 @@ void MainFrame::CreateMenu() {
     Bind(wxEVT_MENU, &MainFrame::OnCopyTitleOnly, this, ID_COPY_TITLE_ONLY);
     Bind(wxEVT_MENU, &MainFrame::OnHotkeyBack, this, ID_HOTKEY_BACK);
     Bind(wxEVT_MENU, &MainFrame::OnHotkeyMake, this, ID_HOTKEY_MAKE);
+    Bind(wxEVT_MENU, &MainFrame::OnHotkeyHome, this, ID_HOTKEY_HOME);
+    Bind(wxEVT_MENU, &MainFrame::OnResetProcess, this, ID_RESET_PROCESS);
     Bind(wxEVT_MENU, &MainFrame::OnQuit, this, wxID_EXIT);
     Bind(wxEVT_MENU, &MainFrame::OnToggleGraph, this, ID_SHOW_GRAPH);
     Bind(wxEVT_MENU, &MainFrame::OnToggleLog, this, ID_SHOW_LOG);
@@ -243,7 +239,8 @@ void MainFrame::CreateMenu() {
     Bind(wxEVT_MENU, &MainFrame::OnHelpLegends, this, ID_HELP_LEGENDS);
     Bind(wxEVT_MENU, &MainFrame::OnHelpLicense, this, ID_HELP_LICENSE);
     Bind(wxEVT_MENU, &MainFrame::OnHelpAbout, this, ID_HELP_ABOUT);
-    Bind(wxEVT_MENU, &MainFrame::OnLanguagePack, this, ID_LANG_EN, ID_LANG_JA);
+    Bind(wxEVT_MENU, &MainFrame::OnVariant, this, ID_VARIANT_DEFAULT, ID_VARIANT_JA);
+    Bind(wxEVT_MENU, &MainFrame::OnVariant, this, ID_VARIANT_SIMPLE);
     Bind(wxEVT_MENU, &MainFrame::OnConfigReset, this, ID_CONFIG_RESET);
     Bind(wxEVT_MENU, &MainFrame::OnConfigEnum, this, ID_CONFIG_ENUM_BASE,
          ID_CONFIG_ENUM_BASE + 32 * ID_CONFIG_ENUM_STRIDE - 1);
@@ -304,9 +301,13 @@ void MainFrame::StartGlobalHotkeys() {
         [this]() {
             wxCommandEvent ev(wxEVT_MENU, ID_HOTKEY_MAKE);
             AddPendingEvent(ev);
+        },
+        [this]() {
+            wxCommandEvent ev(wxEVT_MENU, ID_HOTKEY_HOME);
+            AddPendingEvent(ev);
         });
     if (ok) {
-        append_log(1, "global hotkeys: Super+Shift+F7 Back, Super+Shift+F8 Make");
+        append_log(1, "global hotkeys: Super+Shift+F7 Back, F8 Make, Home reset origin");
     } else {
         append_log(0, "global hotkeys unavailable (X11 grab failed)");
     }

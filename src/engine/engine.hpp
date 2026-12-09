@@ -87,6 +87,10 @@ public:
     void set_current_index(size_t index);
     std::string current_step_id() const;
     void set_current_step_id(const std::string &step_id);
+    /* Apply opts_.origin_ref as current location; true if applied or origin empty. */
+    bool apply_origin_start();
+    /* Jump to origin (or first active step). */
+    bool reset_process_to_origin();
 
     bool is_included(const std::string &step_id) const;
     bool is_excluded(const std::string &step_id) const;
