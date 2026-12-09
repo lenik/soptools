@@ -130,7 +130,15 @@ void SopGraphCanvas::FinalizeGraphTopology() {
         }
     }
     model_.bind_hub_io(def, active);
-    model_.apply_hidden(def, design_mode_ ? hidden_step_ids_ : std::set<std::string>{});
+    /* View filters (Require-* ignored / unchosen Select) use the same hide path
+     * as Design Del: place steps, apply_hidden → Placeholder, reduce_joins. */
+    std::set<std::string> hide = design_mode_ ? hidden_step_ids_ : std::set<std::string>{};
+    for (const auto &kv : def.steps) {
+        if (!ShouldShowStep(kv.first)) {
+            hide.insert(kv.first);
+        }
+    }
+    model_.apply_hidden(def, hide);
     model_.reduce_joins();
     if (design_mode_) {
         model_.adjust_multi_parent_hubs();
@@ -274,44 +282,96 @@ void SopGraphCanvas::LayoutGraph() {
         col.seq = seq;
         col.flow_index = flow_index++;
 
+        /* Include view-filtered steps so apply_hidden/reduce_joins can bridge
+         * (same machinery as Design Del). Omit them from the canvas paint via
+         * StepNode::hidden. */
         if (hub_after_min_seq.count(seq)) {
             const SopJoinHub *hub = hub_after_min_seq[seq];
-            std::vector<std::pair<int, std::string>> items;
+            std::vector<std::pair<int, std::string>> shown;
+            std::vector<std::pair<int, std::string>> filtered;
             for (const std::string &ps : hub->parents) {
                 const std::string pid = find_step_id_by_short(def, ps);
-                if (pid.empty() || !ShouldShowStep(pid)) {
+                if (pid.empty()) {
                     continue;
                 }
-                items.emplace_back(def.steps.at(pid).seq, pid);
+                (ShouldShowStep(pid) ? shown : filtered).emplace_back(def.steps.at(pid).seq, pid);
             }
-            std::sort(items.begin(), items.end());
-            for (const auto &it : items) {
+            std::sort(shown.begin(), shown.end());
+            std::sort(filtered.begin(), filtered.end());
+            for (const auto &it : shown) {
+                col.step_ids.push_back(it.second);
+            }
+            /* Always keep filtered parents in the model for apply_hidden rewire. */
+            for (const auto &it : filtered) {
                 col.step_ids.push_back(it.second);
             }
             col.is_options_group = false; /* hub parents: vertical stack, not options fan */
-        } else {
+        } else if (git != def.branch_groups.end()) {
+            std::vector<std::string> filtered;
             for (const std::string &id : git->second.step_ids) {
                 if (ShouldShowStep(id)) {
                     col.step_ids.push_back(id);
+                } else {
+                    filtered.push_back(id);
                 }
             }
-            col.is_options_group = col.step_ids.size() > 1;
+            if (col.step_ids.empty()) {
+                col.step_ids = std::move(filtered);
+            } else {
+                /* Partial filter: still place siblings for apply_hidden. */
+                col.step_ids.insert(col.step_ids.end(), filtered.begin(), filtered.end());
+            }
+            int shown_n = 0;
+            for (const std::string &id : col.step_ids) {
+                if (ShouldShowStep(id)) {
+                    shown_n++;
+                }
+            }
+            col.is_options_group = shown_n > 1;
         }
 
-        if (col.step_ids.empty()) {
+        if (col.step_ids.empty() && !hub_after_min_seq.count(seq)) {
             continue;
         }
 
-        for (const std::string &id : col.step_ids) {
-            const NodeMeasure m = MeasureNode(def.steps.at(id), id, engine_, dc);
-            col.measures[id] = m;
-            col.col_w = std::max(col.col_w, m.size.x);
-            col.col_h += m.size.y;
+        if (!col.step_ids.empty()) {
+            bool any_shown = false;
+            for (const std::string &id : col.step_ids) {
+                if (ShouldShowStep(id)) {
+                    any_shown = true;
+                    const NodeMeasure m = MeasureNode(def.steps.at(id), id, engine_, dc);
+                    col.measures[id] = m;
+                    col.col_w = std::max(col.col_w, m.size.x);
+                    col.col_h += m.size.y;
+                } else {
+                    /* Compact stand-in; apply_hidden replaces with Placeholder. */
+                    NodeMeasure m;
+                    m.size = wxSize(kHubColW, kHubColW);
+                    m.title_text = wxString::FromUTF8(def.steps.at(id).display_title());
+                    col.measures[id] = m;
+                    if (!any_shown) {
+                        col.col_w = std::max(col.col_w, kHubColW);
+                        col.col_h += kHubColW;
+                    }
+                }
+            }
+            if (any_shown) {
+                int shown_n = 0;
+                for (const std::string &id : col.step_ids) {
+                    if (ShouldShowStep(id)) {
+                        shown_n++;
+                    }
+                }
+                if (shown_n > 1) {
+                    col.col_h += (shown_n - 1) * kBranchGap;
+                }
+            } else if (col.step_ids.size() > 1) {
+                /* All filtered: one compact site for the whole group. */
+                col.col_w = kHubColW;
+                col.col_h = kHubColW;
+            }
+            columns.push_back(col);
         }
-        if (col.step_ids.size() > 1) {
-            col.col_h += static_cast<int>(col.step_ids.size() - 1) * kBranchGap;
-        }
-        columns.push_back(col);
 
         if (hub_after_min_seq.count(seq)) {
             FlowCol hcol;
@@ -408,17 +468,26 @@ void SopGraphCanvas::LayoutGraph() {
 
             const int count = static_cast<int>(col->step_ids.size());
             int stack_h = 0;
+            int shown_n = 0;
             for (const std::string &id : col->step_ids) {
+                if (!ShouldShowStep(id)) {
+                    continue;
+                }
                 stack_h += col->measures.at(id).size.y;
+                shown_n++;
             }
-            if (count > 1) {
-                stack_h += (count - 1) * kBranchGap;
+            if (shown_n == 0) {
+                stack_h = kHubColW;
+            } else if (shown_n > 1) {
+                stack_h += (shown_n - 1) * kBranchGap;
             }
             int y = base_y + (row_h - stack_h) / 2;
+            const int hide_y = base_y + (row_h - kHubColW) / 2;
 
             for (int i = 0; i < count; i++) {
                 const std::string &id = col->step_ids[static_cast<size_t>(i)];
                 const NodeMeasure &m = col->measures.at(id);
+                const bool shown = ShouldShowStep(id);
 
                 auto node = std::make_unique<sopgraph::StepNode>();
                 node->id = id;
@@ -426,7 +495,7 @@ void SopGraphCanvas::LayoutGraph() {
                 node->seq = def.steps.at(id).seq;
                 node->wrap_row = col->wrap_row;
                 node->wrap_col = col->wrap_col;
-                node->pos = sopgraph::GraphPoint(col->x, y);
+                node->pos = sopgraph::GraphPoint(col->x, shown ? y : hide_y);
                 node->size = sopgraph::GraphSize(m.size.x, m.size.y);
                 node->title_text = std::string(m.title_text.utf8_string());
                 node->show_check = m.show_check;
@@ -437,13 +506,17 @@ void SopGraphCanvas::LayoutGraph() {
                 node->started = engine_->is_started(id);
                 node->is_current = node->on_active_path && path_index[id] == engine_->current_index();
                 node->selected = id == selected_step_id_;
-                node->hidden = design_mode_ && hidden_step_ids_.count(id) > 0;
+                node->hidden = !ShouldShowStep(id) ||
+                               (design_mode_ && hidden_step_ids_.count(id) > 0);
                 if (node->on_active_path) {
                     node->path_index = path_index[id];
                 }
                 model_.add_step(std::move(node));
 
-                y += m.size.y + kBranchGap;
+                /* View-filtered stand-ins share the cell; only shown cards stack. */
+                if (ShouldShowStep(id)) {
+                    y += m.size.y + kBranchGap;
+                }
             }
         }
 
@@ -463,12 +536,22 @@ void SopGraphCanvas::LayoutGraph() {
             }
             col->nodes.clear();
             for (const std::string &id : col->step_ids) {
+                if (!ShouldShowStep(id)) {
+                    continue; /* hide-feed only; box from visible cards */
+                }
                 const auto it = node_by_id.find(id);
                 if (it != node_by_id.end()) {
                     col->nodes.push_back(it->second);
                 }
             }
             if (col->nodes.empty()) {
+                /* All view-filtered: compact cell for apply_hidden Placeholder. */
+                const int y = base_y + (row_h - kHubColW) / 2;
+                col->box = wxRect(col->x, y, kHubColW, kHubColW);
+                col->port_left = wxPoint(col->box.GetLeft(), y + kHubColW / 2);
+                col->port_right = wxPoint(col->box.GetRight(), y + kHubColW / 2);
+                row_top = std::min(row_top, col->box.GetTop());
+                row_bottom = std::max(row_bottom, col->box.GetBottom());
                 continue;
             }
             int left = col->nodes.front()->pos.x;

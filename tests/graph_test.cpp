@@ -605,6 +605,66 @@ static void test_alias_resolve() {
     CHECK(m.find(m.resolve_alias("a")) != nullptr);
 }
 
+static void test_view_filter_hide_bridges_via_apply_hidden() {
+    /* docs-source=provided style: both 100 options on canvas but hidden →
+     * apply_hidden + reduce_joins (existing) bridges 090 → … → 110. */
+    SopDefinition def;
+    SopStep s090;
+    s090.seq = 90;
+    s090.variant = 'a';
+    s090.role = SopRole::Code;
+    s090.name = "write_api_docs";
+    def.steps["090acode"] = s090;
+    SopStep oa;
+    oa.seq = 100;
+    oa.variant = 'a';
+    oa.role = SopRole::Chat;
+    oa.name = "create_workflows";
+    oa.parents = {"090a"};
+    def.steps["100achat"] = oa;
+    SopStep oz = oa;
+    oz.variant = 'z';
+    oz.role = SopRole::Code;
+    oz.name = "create_workflows";
+    def.steps["100zcode"] = oz;
+    SopStep s110;
+    s110.seq = 110;
+    s110.variant = 'a';
+    s110.role = SopRole::Code;
+    s110.name = "add_route_smoke_tests";
+    s110.parents = {"hub1"};
+    def.steps["110acode"] = s110;
+    SopJoinHub hub_def;
+    hub_def.id = "hub1";
+    hub_def.parents = {"100a", "100z"};
+    def.join_hubs.push_back(hub_def);
+
+    GraphModel m;
+    place_step(m, "090acode", 90, 40, 70);
+    place_step(m, "100achat", 100, 200, 40);
+    place_step(m, "100zcode", 100, 200, 100, false);
+    place_step(m, "110acode", 110, 400, 70);
+    m.seed_hubs(def);
+    m.find_join("hub1")->pos = {300, 70};
+    m.bind_hub_io(def, {"090acode", "110acode"});
+    m.apply_hidden(def, {"100achat", "100zcode"});
+    m.reduce_joins();
+    m.wire_edges(def);
+
+    bool reach_110 = false;
+    bool from_090 = false;
+    for (const GraphEdge &e : m.edges()) {
+        if (e.from_id == "090acode") {
+            from_090 = true;
+        }
+        if (e.to_id == "110acode") {
+            reach_110 = true;
+        }
+    }
+    CHECK(from_090);
+    CHECK(reach_110);
+}
+
 int main() {
     test_zwrap_enters_left();
     test_zwrap_fold_beside_endpoints();
@@ -620,6 +680,7 @@ int main() {
     test_hide_unrelated_preserves_hub_edges();
     test_hide_option_does_not_conjoin_hub();
     test_hide_all_options_one_placeholder();
+    test_view_filter_hide_bridges_via_apply_hidden();
     test_alias_resolve();
     if (g_fails) {
         std::cerr << g_fails << " check(s) failed\n";
