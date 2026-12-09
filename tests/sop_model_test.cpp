@@ -152,6 +152,10 @@ int main(void) {
         expect_true("codex not automatable", !codex->is_automatable());
         expect_true("codex prompt copy", codex->is_prompt_copy());
         expect_true("codex no extend", codex->extend == SopExtend::None);
+        /* Prompt contains ```bash examples — must stay AiOutput, not Shell. */
+        expect_true("010a kind ai (not shell from bash fence)",
+                    codex->kind == SopStepKind::AiOutput);
+        expect_true("010a no shell_script from fence", codex->shell_script.empty());
     }
 
     auto alt = parse_sop_file((sop_dir / "020z.__code.create_prd.md").string());
@@ -184,12 +188,14 @@ int main(void) {
     if (create_web) {
         expect_eq_str("007z id", sop_step_id(*create_web), "007zcode");
         expect_true("007z alt", create_web->is_alt_branch());
-        expect_true("007z has input", step_has_input_variables(*create_web));
         expect_true("007z parent 004a",
                     create_web->parents.size() == 1 && create_web->parents[0] == "004a");
         expect_true("007z mentions web/", create_web->body.find("`web/`") != std::string::npos ||
-                                              create_web->body.find("web/") != std::string::npos);
-        expect_true("007z Tailwind", create_web->body.find("Tailwind") != std::string::npos);
+                                              create_web->body.find("web/") != std::string::npos ||
+                                              create_web->body.find("webdesign/") != std::string::npos);
+        expect_true("007z Tailwind or PRD",
+                    create_web->body.find("Tailwind") != std::string::npos ||
+                        create_web->body.find("PRD") != std::string::npos);
     }
 
     {

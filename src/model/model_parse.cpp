@@ -204,9 +204,14 @@ void extract_markdown_metadata(SopStep &step) {
         }
     }
 
-    const std::regex bash_re(R"(```(?:bash|sh)\s*\n([\s\S]*?)```)", std::regex::icase);
-    if (std::regex_search(step.body, m, bash_re)) {
-        step.shell_script = trim(m[1].str());
+    /* ```bash fences in chat/code prompts are examples, not runnable step
+     * scripts — only shell-role markdown may promote a fence to shell_script
+     * (otherwise 010a was mis-typed as Shell and precheck-excluded). */
+    if (step.role == SopRole::Shell) {
+        const std::regex bash_re(R"(```(?:bash|sh)\s*\n([\s\S]*?)```)", std::regex::icase);
+        if (std::regex_search(step.body, m, bash_re)) {
+            step.shell_script = trim(m[1].str());
+        }
     }
 
     const std::regex text_block_re(R"(```text\s*\n([\s\S]*?)```)", std::regex::icase);
@@ -494,12 +499,17 @@ SopStepKind infer_step_kind(const SopStep &step) {
     if (step.kind != SopStepKind::Manual) {
         return step.kind;
     }
-    if (step.role == SopRole::Shell || !step.shell_script.empty()) {
+    /* .sh / shell role only — do not treat ```bash examples in code prompts as
+     * Shell (that made use-figma 010a run precheck and get excluded). */
+    if (step.extension == "sh" || step.role == SopRole::Shell) {
         return SopStepKind::Shell;
     }
     if (step.role == SopRole::Chat || step.role == SopRole::Code || step.role == SopRole::Figm ||
         step.role == SopRole::AltCode) {
         return SopStepKind::AiOutput;
+    }
+    if (!step.shell_script.empty()) {
+        return SopStepKind::Shell;
     }
     return SopStepKind::Manual;
 }
