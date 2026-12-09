@@ -1,0 +1,18 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-docs-source: chatgpt
+Save-As: sop/PRD.md
+File-Link: inode
+Parse: multi-parts
+Append-To: sop/TUC.md from TUC*.md (delete)
+Append-To: sop/NTC.md from NTC*.md (delete)
+Append-To: sop/ECS.md from ECS*.md (delete)
+Append-To: sop/TODO.md from TODO*.md (delete)
+
+# Create PRD
+
+From discussion + design inventory, write `sop/PRD.md`: product goals, users,
+IA/routes, data entities, API needs, non-goals. Align UI structure with the
+inventory. Prefer amending `sop/TUC.md` / `NTC.md` / `ECS.md` when cases appear.
+
+Save-As / Append headers above still apply.

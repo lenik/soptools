@@ -1,0 +1,12 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-docs-source: chatgpt
+Save-As: web-e2e/workflows.md
+Append-To: sop/TUC.md from TUC*.md (delete)
+Append-To: sop/NTC.md from NTC*.md (delete)
+Append-To: sop/ECS.md from ECS*.md (delete)
+
+# Create testing workflows
+
+Write `web-e2e/workflows.md` as behavioral specs (not Playwright code). Cover
+routes, CRUD, auth, validation, edge cases from TUC/NTC/ECS when present.

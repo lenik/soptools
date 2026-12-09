@@ -1,0 +1,11 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-docs-source: chatgpt
+Save-As: sop/Backend implementation prompt.md
+Parse: multi-parts
+Interaction: select
+
+# Write backend implementation prompt
+
+Produce `sop/Backend implementation prompt.md`: stack, `/api/v1/` routes,
+auth, validation, error shape, alignment with prisma/seed/PRD.

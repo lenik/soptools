@@ -33,10 +33,17 @@ Suite icons (Tabler outline SVGs) live in `assets/icons/suite/<name>.svg`;
 the Meson build rasterizes 32×32 PNGs into the build dir / install prefix
 (`…/soptools/icons/suite/`).
 
+## wm
+
+Short-prompt pack with the **same step graph and gates** as worldman
+(`Require-*`, parents/hubs, chat↔code selects). Use when agents need the
+checklist only: `sopwin -s wm …`. Themes symlink to `worldman/themes`.
+
 ## worldman
 
 Guided construction of a **WorldMan** module (web + backend + optional mobile)
 from Figma Make **or** Codex (`001a` / `004` / `007z`; `010` variants).
+Full prose prompts (prefer **wm** when the long rationale is unnecessary).
 
 ```text
 suite/worldman/

@@ -43,9 +43,14 @@ Simplified Chinese (`zh_CN`), and Japanese (`ja`).
 
 Packs live under `suite/`. See [`suite/README.md`](suite/README.md).
 
+### wm
+
+Same WorldMan step graph and gates with **short** English prompts:
+`sopwin -s wm …` (themes shared with worldman).
+
 ### worldman
 
-Guided WorldMan module construction from a Figma export.
+Guided WorldMan module construction from a Figma export (full prose).
 
 ```text
 suite/worldman/

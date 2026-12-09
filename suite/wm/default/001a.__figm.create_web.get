@@ -1,0 +1,15 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-Any: use-figma
+
+# Create web via Figma Make
+
+Paste the Web creation prompt into **Figma Make**. Iterate until exportable.
+Do not force WorldMan layout rules into Figma — a later step aligns the export.
+
+When done, place the export at the **project root** (not under `web/` yet).
+
+## Web creation prompt
+
+<input title="Web creation prompt">
+</input>

@@ -1,0 +1,10 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-docs-source: chatgpt
+Save-As: prisma/seed.ts
+
+# Create seed
+
+Author `prisma/seed.ts` from mocks/design. Write `sop/seed-coverage.md`
+(parity matrix + discrepancy log). Prefer mechanical extraction from `web/`
+mocks; do not delete mocks yet.

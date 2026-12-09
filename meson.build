@@ -56,6 +56,7 @@ config_h.set_quoted('LOCALEDIR', localedir)
 rsvg_convert = find_program('rsvg-convert', required: true)
 suite_icon_svgs = {
     'worldman': 'assets' / 'icons' / 'suite' / 'worldman.svg',
+    'wm': 'assets' / 'icons' / 'suite' / 'wm.svg',
     'vrischika': 'assets' / 'icons' / 'suite' / 'vrischika.svg',
 }
 suite_icon_pngs = []
@@ -159,6 +160,7 @@ executable(
 install_data(
     [
         'assets/icons/suite/worldman.svg',
+        'assets/icons/suite/wm.svg',
         'assets/icons/suite/vrischika.svg',
     ],
     install_dir: sop_pkgdatadir / 'icons' / 'suite',

@@ -1,0 +1,10 @@
+Discard: -*- mode: markdown -*-
+Discard: vim: set ft=markdown :
+Require-docs-source: chatgpt
+Save-As: prisma/schema.prisma
+
+# Create Prisma schema
+
+Agree schema from PRD/inventory; write `prisma/schema.prisma` (+ package scripts
+`generate`/`migrate`/`seed`/`studio` as needed). Match entities and relations
+the product needs.
