@@ -43,14 +43,15 @@ suite/worldman/
     simple/     # 英文（短提示）
     zh_CN/      # 简体中文
     ja/         # 日文
-    themes/     # catalog/ + minor|vibe|country → 000 复制到 sop/themes/
     webdesign/  # 共享设计说明（${suitedir}/webdesign）
 ```
 
-大致内容：Figma 布局重构并播种 `sop/themes/`（000）、web 重构与资源本地化
-（010）、按分组 web 色板主题化与切换（011）、PRD（020）、Prisma schema/seed
-（030–040）、后端设计/实现/测试（050–070）、前后端对接与 API 文档（080–090）、
-E2E workflows（100）、冒烟/Playwright（110–120；**120 合并**散落的
+主题化：新建项目在步骤 `011` 依赖 npm **`vibe-themes`**。
+
+大致内容：Figma 布局收纳（004）、web 重构与资源本地化（010）、经 `vibe-themes`
+主题化 + 语言/主题切换器（011）、PRD（020）、Prisma schema/seed（030–040）、
+后端设计/实现/测试（050–070）、前后端对接与 API 文档（080–090）、E2E
+workflows（100）、冒烟/Playwright（110–120；**120 合并**散落的
 TUC/NTC/ECS/TODO 并修订 workflows）、最终审计（150）。
 
 ## 依赖

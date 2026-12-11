@@ -60,13 +60,12 @@ suite/worldman/
     simple/     # English (short prompts)
     zh_CN/      # Simplified Chinese
     ja/         # Japanese
-    themes/     # catalog/ + minor|vibe|country palettes → sop/themes/ in 000
     webdesign/  # shared design notes (${suitedir}/webdesign)
 ```
 
-Approximate content (same step ids in every variant): Figma layout refactor +
-seed `sop/themes/` (000), web refactor + asset localization (010), semantic
-theming from grouped web palettes + switcher (011), PRD (020), Prisma schema/seed
+Approximate content (same step ids in every variant): Figma layout scoop
+(004), web refactor + asset localization (010), semantic theming via npm `vibe-themes` + locale/theme switchers (011), PRD (020), Prisma
+schema/seed
 (030–040), backend design/implement/tests (050–070), web integration + API docs
 (080–090), E2E workflows (100), smoke/Playwright (110–120; **120 merges**
 scattered `TUC`/`NTC`/`ECS`/`TODO` and revises workflows), final audit (150).

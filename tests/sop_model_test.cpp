@@ -239,8 +239,8 @@ int main(void) {
         expect_true("010 body has refactor", body.find("Refactor") != std::string::npos ||
                                                  body.find("refactor") != std::string::npos);
         expect_true("010 body has theme extend", body.find("Theme") != std::string::npos ||
-                                                     body.find("styleclass") != std::string::npos ||
-                                                     body.find("sop/themes") != std::string::npos);
+                                                     body.find("vibe-themes") != std::string::npos ||
+                                                     body.find("styleclass") != std::string::npos);
         /* Frontmatter is stripped before merge; body prose may still mention the key. */
         expect_true("no yaml frontmatter fence in merged body",
                     body.rfind("---", 0) != 0 && body.find("\n---\n") == std::string::npos);

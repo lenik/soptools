@@ -14,8 +14,10 @@ Shared (not variant-specific):
 
 - `common/` — shared steps (e.g. shell `004` ensure_layout)
 - `webdesign/` — design notes referenced as `${suitedir}/webdesign`
-- `themes/` — `catalog/*.md` (en + 中文), `index.html` demo (ui/web/token/erp),
-  and `minor|vibe|country/{ui,token,web,erp}-palettes.mjs` with contrast-checked
-  fg/bg pairs. Country packs cover zfr L2+L3 (Tier I–III). Step `004` copies
-  into `sop/themes/`; step `011` may use **all** class sets by semantics.
-  Web: Figma Make (`001a`→`004a`→`010a`) or Codex (`004a`→`007z`→`010z`).
+
+Theming: new apps add npm **`vibe-themes`** plus **`vibe-themes-react`** or
+**`vibe-themes-vue`** for the switcher in step `011`. Icon-only locale + theme
+controls in chrome. Class sets: web / ui / token / erp / **biz**.
+
+Web origin paths: Figma Make (`001a`→`004a`→`010a`) or Codex
+(`004a`→`007z`→`010z`).

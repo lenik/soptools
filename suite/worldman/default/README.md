@@ -164,7 +164,11 @@ Hard rules for all steps after `004`:
 2. **No silent drops** — removing or merging a listed route, tab, table column set, or dialog requires updating the inventory with an explicit reason. “Cleanup”, “simplify”, or “not in PRD yet” is not enough by itself.
 3. **PRD follows UI structure** — `sop/design-inventory.md` outranks speculative “noise” filtering for navigational structure. Dead scaffold controls may be demoted only when the inventory itself marks them `dead`/`scaffold`.
 4. **Mocks survive until seed parity** — do not replace demo data with empty API responses. Step `040` prefers mechanical extraction from `web/` mocks; write a seed **Discrepancy log** when seed and the design baseline diverge (including `figma-suspect` when mocks look wrong); step `080` must recheck `sop/seed-coverage.md` (including media↔text pairs) before deleting mocks.
-5. **Theming is color-only; `default` = product look** — optional `011` maps live UI colors into theme id `default` and boots that theme (stock packs switcher-only), for either web origin. Do not change fonts, type ramp, layout, spacing, or navigation to match a stock palette; document the mapping in `sop/theme-default.md`.
+5. **Theming via `vibe-themes`; `default` = product look** — optional `011`
+   adds `vibe-themes` plus `vibe-themes-react` or `vibe-themes-vue` for the
+   switcher, maps live UI colors to theme id `default`, and places icon-only
+   locale+theme controls (header top-right or nav bottom-left). Stock packs
+   are switcher-only. Document mapping in `sop/theme-default.md`.
 
 ### `web/` directory roles
 
@@ -254,7 +258,9 @@ Do not leave unrelated default listen ports (`5173`, …) in committed source.
 - Chat (`*.get`) vs Code (`*.md`) tracks for the same seq are **alternatives**: at runtime pick **one**. Use Chat while conversation context is available; switch to Code when the project was advanced by another path, earlier steps cannot be replayed, and Chat context is gone. Do not run both tracks for the same seq in one build. (`010a`/`010z` is the web-origin select at `010`; exclude `001a` or `007z` for the unused path.)
 - `schema.prisma` and `seed.ts` are generated separately to avoid output-length pressure and to let seed generation pressure-test the domain model.
 - Seed prefers **extracting** web demo / mock data over inventing new demo rows; keep media↔text pairs; log discrepancies (`matched` / `seed-enriched` / `figma-suspect` / …) instead of silently “fixing” or replacing the demo set; seed generation must not silently rewrite the schema.
-- Step `011` (when included) must ship live UI colors as theme `default` (boot default); optional stock packs never become first paint.
+- Step `011` (when included) depends on `vibe-themes`, boots theme `default`,
+  and ships icon-only locale + theme switchers; stock packs never become first
+  paint.
 - Seed may optionally request amends when it can run after the backend prompt (`050`): `prisma/request-for-refactor.md` and/or `sop/Backend amends.md` (via `<optional>`). Step `060` merges both and deletes the request files.
 - Cross-module references are scalar cuid2 fields + API lookups, not cross-database FKs, unless explicitly required.
 - Working construction docs live under `sop/` (`PRD.md`, `TODO.md`, `TUC.md`, `NTC.md`, `ECS.md`, `design-inventory.md`, `seed-coverage.md`, `theme-default.md`); keep them updated during build/refactor.

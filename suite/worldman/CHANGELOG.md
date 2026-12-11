@@ -5,6 +5,15 @@ Shipped projects pin the template they ran in `sop/template-version` (written
 by step `010`). Use this file + [`RETROFIT-zh_CN.md`](./RETROFIT-zh_CN.md) to
 self-iterate when the pack moves ahead.
 
+## 2.11.0 — 2026-12-11
+
+- Drop suite-shipped `themes/` attachment. New apps theme via npm
+  **`vibe-themes`** (class sets: web / ui / token / erp / **biz**).
+- `004` only ensures monorepo layout (no theme seeding).
+- `011`: depend on `vibe-themes` plus **`vibe-themes-react`** /
+  **`vibe-themes-vue`** for the theme switcher; icon-only **locale** +
+  **theme** controls at header top-right or nav bottom-left.
+
 ## 2.10.0 — 2026-12-09
 
 - Move shell step `004` to **`common/`** (always merged into every variant).
@@ -19,8 +28,8 @@ self-iterate when the pack moves ahead.
 ## 2.9.0 — 2026-12-09
 
 - Add **`simple/`** variant: same step graph and gates as `default/`, with
-  short English prompts. Select with `sopwin -lsimple` (or View → Variant →
-  Simple). Themes remain shared from `suite/worldman/themes/`.
+  short English prompts. Select with `sopwin -lsimple` (or Config → Variant →
+  Simple).
 
 ## 2.8.0 — 2026-12-09
 

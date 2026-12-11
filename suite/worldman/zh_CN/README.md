@@ -154,7 +154,10 @@ worldman.json      # name、portBase、masterData、references、…
 2. **禁止静默丢弃** — 删除或合并已列出的路由、页签、表格列集或对话框，必须更新清单并写明理由。“清理”“简化”或“PRD 里还没有”本身不够。
 3. **PRD 服从 UI 结构** — 对导航结构而言，`sop/design-inventory.md` 优先于臆测的“噪音”过滤。只有清单本身标为 `dead`/`scaffold` 的死脚手架控件，才可降级。
 4. **mock 保留到 seed 对等** — 不要用空 API 响应替换 demo 数据。步骤 `040` 优先从 `web/` mock 机械提取；seed 与设计基线有分歧时写出 seed **差异记录**（mock 可疑时含 `figma-suspect`）；步骤 `080` 在删除 mock 前必须复核 `sop/seed-coverage.md`（含 media↔text 配对）。
-5. **主题化只动颜色；`default` = 产品外观** — 可选 `011` 把当前 UI 颜色映射到主题 id `default` 并以它启动（现成色板只作切换器），两种 web 来源皆可。不要为迁就现成色板去改字体、字号阶梯、布局、间距或导航；映射写在 `sop/theme-default.md`。
+5. **主题化用 `vibe-themes`；`default` = 产品外观** — 可选 `011` 增加
+   `vibe-themes` 以及按栈的 `vibe-themes-react` / `vibe-themes-vue` 做切换器、
+   把当前 UI 颜色映射到主题 id `default`，并放置仅图标的语言+主题控件（顶栏右
+   上或导航左下）。现成色板只作切换器选项。映射写在 `sop/theme-default.md`。
 
 ### `web/` 目录职责
 
@@ -240,7 +243,8 @@ naan -pwm cmballet
 - 同一序号下的 Chat（`*.get`）与 Code（`*.md`）轨是**备选**：运行时只选**其一**。有对话上下文时用 Chat；若项目已由其他路径推进、早期步骤无法重放且 Chat 上下文已丢失，则改用 Code。同一次构建中不要对同一序号跑两条轨。（`010a`/`010z` 是 `010` 的 web 来源 select；不用的路径排除 `001a` 或 `007z`。）
 - `schema.prisma` 与 `seed.ts` 分开生成，避免输出过长，并用 seed 对领域模型做压力测试。
 - Seed 优先**提取** web demo / mock 数据，而非发明新 demo 行；保持 media↔text 配对；记录差异（`matched` / `seed-enriched` / `figma-suspect` / …），而不是静默“修复”或整套替换；seed 生成不得静默改写 schema。
-- 步骤 `011`（若纳入）必须把当前 UI 颜色交付为主题 `default`（启动默认）；可选现成色板绝不能成为首次渲染主题。
+- 步骤 `011`（若纳入）依赖 `vibe-themes`，启动主题 `default`，并提供仅图标的
+  语言+主题切换器；现成色板绝不能成为首次渲染主题。
 - Seed 若在后端提示（`050`）之后跑，可选用请求修订：`prisma/request-for-refactor.md` 和/或 `sop/Backend amends.md`（经 `<optional>`）。步骤 `060` 合并二者并删除请求文件。
 - 跨模块引用是标量 cuid2 字段 + API 查询，不是跨库 FK（除非明确要求）。
 - 施工期工作文档放在 `sop/`（`PRD.md`、`TODO.md`、`TUC.md`、`NTC.md`、`ECS.md`、`design-inventory.md`、`seed-coverage.md`、`theme-default.md`）；构建/重构期间持续更新。

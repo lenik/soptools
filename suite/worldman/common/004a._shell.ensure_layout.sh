@@ -8,9 +8,9 @@
 # Figma Make: also archive export scaffolding, and retire .git by renaming it
 # to <origin-basename>.git (gitignore *.git) so agents cannot reset to the
 # raw export without destroying history.
-# Codex: after a root-level front-end create, this scoops that app into web/
-# and seeds sop/themes/; if the layout already exists, mainly re-seed themes
-# and ensure git (no fabricated Figma archive).
+# Codex: after a root-level front-end create, this scoops that app into web/;
+# if the layout already exists, mainly ensure git (no fabricated Figma archive).
+# Theming is added later (step 011 → npm `vibe-themes`).
 # Run with cwd = project root (sopwin sets SOP_PROJECT_DIR and PATH).
 
 . sop-script
@@ -36,28 +36,6 @@ precheck() {
     fi
     sop_log 1 "Root package.json present; allowing layout scoop into web/."
     return 0
-}
-
-# Seed project sop/themes/ from the WorldMan suite attachment.
-# Attachment lives at suite/worldman/themes/ (sibling of common/ + variants).
-# The copy is a project fork (palettes + scripts/generate-theme-css.mjs) that
-# may evolve with the product; 011 generates app CSS from it.
-seed_sop_themes() {
-    local src=""
-    if [ -n "${SOP_DIR:-}" ]; then
-        if [ -f "${SOP_DIR}/../themes/catalog.tsv" ] || [ -f "${SOP_DIR}/../themes/minor/web-palettes.mjs" ]; then
-            src="${SOP_DIR}/../themes"
-        elif [ -f "${SOP_DIR}/themes/catalog.tsv" ] || [ -f "${SOP_DIR}/themes/minor/web-palettes.mjs" ]; then
-            src="${SOP_DIR}/themes"
-        fi
-    fi
-    if [ -z "$src" ]; then
-        sop_log 1 "Theme attachment not found beside SOP pack; skip sop/themes seed."
-        return 0
-    fi
-    mkdir -p sop/themes
-    cp -a "$src"/. sop/themes/
-    sop_log 1 "Seeded project sop/themes/ fork (palettes + generate script) from suite attachment."
 }
 
 # Preserve lightweight Figma / agent scaffolding for inventory hints.
@@ -178,12 +156,11 @@ main() {
                [ -f web/vite.config.ts ] || [ -f web/vite.config.js ] ||
                [ -f web/vite.config.mts ] || [ -f web/index.html ]
        }; then
-        seed_sop_themes
         set_progress 80%
         ensure_git_init_commit "$(cat <<'EOF'
-[sop004] ensure layout and themes
+[sop004] ensure layout
 
-- WorldMan layout already present; re-seeded sop/themes/ if needed
+- WorldMan layout already present
 - Ensure git history exists for later [sopNNN] commits
 EOF
 )"
@@ -228,11 +205,6 @@ EOF
     # Keep a root .gitignore if the export had one under web/.
     [ -f web/.gitignore ] && mv web/.gitignore .
     ensure_gitignore_star_git
-    set_progress 55%
-
-    # sop/themes/ is a fork of the suite theme attachment (palettes + generate
-    # script) for step 011 theming.
-    seed_sop_themes
     set_progress 70%
 
     ensure_git_init_commit "$(cat <<'EOF'
@@ -241,7 +213,6 @@ EOF
 - Move exported UI under web/; create standard WorldMan package dirs
 - Archive Figma scaffolding under sop/figma-archive/ for inventory/seed recovery
 - Retire prior .git as <origin-basename>.git; ignore *.git
-- Seed sop/themes/ fork for later theming
 EOF
 )"
     set_progress 100%
@@ -250,7 +221,6 @@ EOF
     #   project/{sop,prisma,backend,web,web-e2e,mobile,mobile-e2e,docs,docker,i-local,i-medium,...}
     # The Figma-exported application must live only under web/.
     # Do not move repository-level files back into web/ after this point.
-
     sop_log 1 "Figma export refactored under web/; WorldMan layout ready."
 }
 

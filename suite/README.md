@@ -52,9 +52,10 @@ suite/worldman/
     default/          # English prompts and scripts (full prose)
     simple/           # English short prompts (same graph/gates)
     zh_CN/            # Simplified Chinese
-    themes/           # catalog/ + minor|vibe|country/*.mjs → $PROJECT/sop/themes/ in 005
     webdesign/        # shared design notes (${suitedir}/webdesign in prompts)
 ```
+
+Theming: new apps add npm `vibe-themes` in step `011`.
 
 Already-built apps: use [`worldman/RETROFIT-zh_CN.md`](./worldman/RETROFIT-zh_CN.md)
 as the distribution checklist (do not require a full SOP replay).
@@ -64,10 +65,10 @@ Rough coverage (same step ids across variants):
 | Seq | Role | Purpose |
 |-----|------|---------|
 | 001 | figm | Figma Make: Web creation prompt (`figm` copy/paste); exclude on Codex path |
-| 004 | shell | **common/** `ensure_layout`: monorepo + scoop / themes; `[sop004]`; `parent: 001a` |
+| 004 | shell | **common/** `ensure_layout`: monorepo + scoop; `[sop004]`; `parent: 001a` |
 | 007 | code | Codex-only: create front-end under `web/` (prompt + standards + Tailwind); `parent: 004a` |
 | 010 | code | **Select:** `a` refactor Figma **or** `z` organize Codex web; `parent: 004a, 007z` (join hub) |
-| 011 | code | Optional theming (`extend: previous` → `011a`/`011z` into matching `010`) |
+| 011 | code | Optional theming via **`vibe-themes`** (`extend: previous` into matching `010`) |
 | 020 | gpt/codex | PRD (inventory-backed UI structure) |
 | 030–040 | gpt/codex | Prisma schema + seed (mock extraction + `seed-coverage.md`) |
 | 050–070 | gpt/codex | Backend design / implement / API tests |

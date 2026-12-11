@@ -49,5 +49,6 @@ EOF
 | `sop/template-version` | `010` | 钉住 `suite=worldman` + 流程包 `version=`，便于对照 CHANGELOG / 改造清单 |
 | `sop/design-inventory.md` | `010`（结构工作前）；UI 结构有意变更时更新 | 基线路由、页签、界面外壳、字体、mock 来源 |
 | `sop/figma-archive/` | `005`（Figma 跑法） | 保留的 Figma 导出元数据（不是产品源码） |
-| `sop/theme-default.md` | `011`（纳入 / 并入 `010a` 时） | Figma 颜色作为主题 `default` + 未改动的字体栈 |
+| `sop/theme-default.md` | `011`（纳入 / 并入 `010a` 时） | 经 `vibe-themes` 把产品色作为主题 `default` |
+| `web` 依赖 `vibe-themes`（+react/vue） | `011` | token + 栈切换器；语言+主题图标 |
 | `sop/seed-coverage.md` | `040`；`080` 复核 | 删除 mock 前的 mock/demo → seed 对等 + 差异记录 |

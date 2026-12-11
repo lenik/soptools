@@ -64,5 +64,6 @@ Commits in that merged run use `[sop010]` (one active step id on the graph).
 | `sop/template-version` | `010` | Pins `suite=worldman` + pack `version=` for later CHANGELOG / retrofit diffs |
 | `sop/design-inventory.md` | `010` (before structural work); updated when UI structure intentionally changes | Baseline routes, tabs, chrome, fonts, mock sources |
 | `sop/figma-archive/` | `005` (Figma runs) | Preserved Figma export metadata (not product source) |
-| `sop/theme-default.md` | `011` (when included / merged into `010a`) | Figma colors as theme `default` + unchanged font stacks |
+| `sop/theme-default.md` | `011` (when included / merged into `010a`) | Product colors as theme `default` via `vibe-themes` |
+| `web` dep `vibe-themes` (+react/vue) | `011` | tokens + stack switcher; locale+theme icons |
 | `sop/seed-coverage.md` | `040`; rechecked by `080` | Mock/demo → seed parity + discrepancy log before mock removal |

@@ -10,5 +10,6 @@ sopwin --variant simple -C /path/to/project
 ```
 
 Full prose: omit `-l` (locale auto) or use `-ldefault` / `-lzh_CN`.
-Shared shell `004` comes from `../common/`. Themes and `webdesign/` are
-siblings of this variant (`${suitedir}/…` in prompts).
+Shared shell `004` comes from `../common/`. `webdesign/` is a sibling
+(`${suitedir}/webdesign`). Theming: `vibe-themes` +
+`vibe-themes-react`/`vue` in `011`.

@@ -49,13 +49,15 @@
 
 | # | 检查项 | 对应步骤 | 期望 |
 |---|--------|----------|------|
-| 2.1 | 启动主题是否为 **`default`**，且颜色来自 Figma/导出 CSS？ | `011`（并入 `010`） | 现成色板（`innocent`、国家包等）只能当切换器选项，不能当首屏默认 |
-| 2.2 | 是否有 `sop/theme-default.md`（token → 提取色、字体栈说明）？ | `011` | 有则便于复核 |
-| 2.3 | 字族是否仍是 Figma 原字族（未换成 Inter / system-ui / 主题包字体）？ | `010`/`011` | 主题化**只动颜色**，不动字号阶梯/字距/字族 |
-| 2.4 | 字体文件是否在 `web/assets/fonts/`，CSS 不再热链 Google Fonts？ | `010` | Google / gstatic **必须**经 `http://localhost:8118`；同名字体可复用 `$HOME/.cache/fonts/` 或 `/usr/share/fonts`（复制进项目）；下载的原文件同时放入 `web/assets/fonts/` 与 `$HOME/.cache/fonts/{truetype\|opentype\|woff}/<Family>/` |
-| 2.5 | 图上是否只有 `010` 一步、没有单独的 `011` 节点？ | sopwin / `extend` | `011` 用 `extend: previous` 并入 `010`；不要拆成独立 seq |
+| 2.1 | `web` 是否依赖 npm **`vibe-themes`**？ | `011`（并入 `010`） | 新建项目用 vibe-themes；class set 含 web/ui/token/erp/biz |
+| 2.2 | 启动主题是否为 **`default`**，且颜色来自产品现状？ | `011` | 现成色板只能当切换器选项，不能当首屏默认 |
+| 2.3 | 是否有 `sop/theme-default.md`（token → 提取色、字体栈说明）？ | `011` | 有则便于复核 |
+| 2.4 | 字族是否仍是产品原字族（未换成主题包字体）？ | `010`/`011` | 主题化**只动颜色** |
+| 2.5 | 字体文件是否在 `web/assets/fonts/`，CSS 不再热链 Google Fonts？ | `010` | Google / gstatic **必须**经 `http://localhost:8118`；同名字体可复用 `$HOME/.cache/fonts/` 或 `/usr/share/fonts` |
+| 2.6 | 是否有仅图标的**语言**与**主题**切换器（顶栏右上或导航左下）？ | `011` | 主题控件用 `vibe-themes-react` / `vibe-themes-vue` |
+| 2.7 | 图上是否只有 `010` 一步、没有单独的 `011` 节点？ | sopwin / `extend` | `011` 用 `extend: previous` 并入 `010` |
 
-**常见差距：** 主题步骤把首屏换成库存色板；CDN 不通就换字族；字体只下到项目未进缓存导致重复失败。
+**常见差距：** 未加 vibe-themes；主题步骤把首屏换成库存色板；缺少语言/主题图标切换器；CDN 不通就换字族。
 
 ---
 
